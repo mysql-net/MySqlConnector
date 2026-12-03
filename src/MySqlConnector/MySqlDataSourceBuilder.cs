@@ -113,6 +113,25 @@ public sealed class MySqlDataSourceBuilder
 	}
 
 	/// <summary>
+	/// Sets the statement that cancels a command, instead of <c>KILL QUERY <i>thread_id</i></c>.
+	/// </summary>
+	/// <param name="killQueryStatement">A function that is given the server thread ID of the connection whose command should be cancelled
+	/// (see <see cref="MySqlConnection.ServerThread"/>), and returns the SQL statement that cancels it, e.g.,
+	/// <c>id => $"CALL mysql.rds_kill_query({id})"</c>. If <c>null</c>, <c>KILL QUERY</c> is used.</param>
+	/// <returns>This builder, so that method calls can be chained.</returns>
+	/// <remarks><para>The statement is executed on a new connection to the same server, in place of <c>KILL QUERY</c>. Everything else about
+	/// cancellation is unchanged (see <a href="https://mysqlconnector.net/overview/command-cancellation/">Cancellation</a>): if the statement
+	/// fails, or the function throws, the soft cancellation fails, and the connection is closed when <c>CancellationTimeout</c> expires.</para>
+	/// <para><c>KILL QUERY</c> can't cancel a command that is running a <c>SQL SECURITY DEFINER</c> stored procedure created by a different user.
+	/// On Amazon RDS and Aurora, <c>mysql.rds_kill_query</c> can. On other servers, a stored procedure can be created that
+	/// executes <c>KILL QUERY</c> with its definer's privileges.</para></remarks>
+	public MySqlDataSourceBuilder UseKillQueryStatement(Func<int, string>? killQueryStatement)
+	{
+		m_killQueryStatement = killQueryStatement;
+		return this;
+	}
+
+	/// <summary>
 	/// Builds a <see cref="MySqlDataSource"/> which is ready for use.
 	/// </summary>
 	/// <returns>A new <see cref="MySqlDataSource"/> with the settings configured through this <see cref="MySqlDataSourceBuilder"/>.</returns>
@@ -135,7 +154,8 @@ public sealed class MySqlDataSourceBuilder
 			m_periodicPasswordProviderSuccessRefreshInterval,
 			m_periodicPasswordProviderFailureRefreshInterval,
 			ZstandardPlugin,
-			m_connectionOpenedCallback
+			m_connectionOpenedCallback,
+			m_killQueryStatement
 			);
 	}
 
@@ -155,4 +175,5 @@ public sealed class MySqlDataSourceBuilder
 	private TimeSpan m_periodicPasswordProviderFailureRefreshInterval;
 	private MySqlConnectionOpenedCallback? m_connectionOpenedCallback;
 	private List<Action<MySqlConnectorTracingOptionsBuilder>>? m_tracingOptionsBuilderCallbacks;
+	private Func<int, string>? m_killQueryStatement;
 }

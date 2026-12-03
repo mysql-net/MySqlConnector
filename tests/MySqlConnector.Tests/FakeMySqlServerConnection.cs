@@ -210,8 +210,28 @@ internal sealed class FakeMySqlServerConnection
 							else if ((match = Regex.Match(query, @"^KILL QUERY ([0-9]+)(;|$)", RegexOptions.IgnoreCase)).Success)
 							{
 								var connectionId = int.Parse(match.Groups[1].Value);
-								m_server.CancelQuery(connectionId);
-								await SendAsync(stream, 1, WriteOk);
+								if (m_server.DenyKillQuery)
+								{
+									await SendAsync(stream, 1, x => WriteError(x, $"You are not owner of thread {connectionId}", MySqlErrorCode.KillDenied));
+								}
+								else
+								{
+									m_server.CancelQuery(connectionId);
+									await SendAsync(stream, 1, WriteOk);
+								}
+							}
+							else if ((match = Regex.Match(query, @"^CALL ([A-Za-z0-9_.]+)\(([0-9]+)\)(;|$)", RegexOptions.IgnoreCase)).Success)
+							{
+								var procedureName = match.Groups[1].Value;
+								if (string.Equals(procedureName, m_server.KillQueryProcedure, StringComparison.OrdinalIgnoreCase))
+								{
+									m_server.CancelQuery(int.Parse(match.Groups[2].Value));
+									await SendAsync(stream, 1, WriteOk);
+								}
+								else
+								{
+									await SendAsync(stream, 1, x => WriteError(x, $"PROCEDURE {procedureName} does not exist", MySqlErrorCode.StoredProcedureDoesNotExist));
+								}
 							}
 							else if (query == "SELECT SLEEP(0) INTO @__MySqlConnector__Sleep;")
 							{
