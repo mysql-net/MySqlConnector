@@ -62,8 +62,8 @@ public sealed class MySqlDataSource : DbDataSource
 			m_periodicPasswordProviderSuccessRefreshInterval = periodicPasswordProviderSuccessRefreshInterval;
 			m_periodicPasswordProviderFailureRefreshInterval = periodicPasswordProviderFailureRefreshInterval;
 
-			m_passwordProviderTimerCancellationTokenSource = new();
-			m_passwordProviderTimerCancellationToken = m_passwordProviderTimerCancellationTokenSource.Token;
+			m_periodicPasswordProviderCancellationTokenSource = new();
+			m_periodicPasswordProviderCancellationToken = m_periodicPasswordProviderCancellationTokenSource.Token;
 			var csb = new MySqlConnectionStringBuilder(m_connectionString);
 			m_providePasswordContext = new(csb.Server, (int) csb.Port, csb.UserID, csb.Database);
 
@@ -195,7 +195,7 @@ public sealed class MySqlDataSource : DbDataSource
 		m_isDisposed = true;
 
 		m_passwordProviderTimer?.Dispose();
-		if (m_passwordProviderTimerCancellationTokenSource is { } cts)
+		if (m_periodicPasswordProviderCancellationTokenSource is { } cts)
 		{
 			cts.Cancel();
 			cts.Dispose();
@@ -212,11 +212,11 @@ public sealed class MySqlDataSource : DbDataSource
 		try
 		{
 			// set the password from the callback, then queue another refresh after the 'success' interval
-			m_password = await m_periodicPasswordProvider!(m_providePasswordContext!, m_passwordProviderTimerCancellationToken).ConfigureAwait(false);
+			m_password = await m_periodicPasswordProvider!(m_providePasswordContext!, m_periodicPasswordProviderCancellationToken).ConfigureAwait(false);
 			m_providePasswordCallback = ProvidePasswordFromField;
 			SchedulePasswordRefresh(m_periodicPasswordProviderSuccessRefreshInterval);
 		}
-		catch (Exception e) when (!m_passwordProviderTimerCancellationToken.IsCancellationRequested)
+		catch (Exception e) when (!m_periodicPasswordProviderCancellationToken.IsCancellationRequested)
 		{
 			// queue a refresh after the 'failure' interval
 			Log.PeriodicPasswordProviderFailed(m_logger, e, m_id, e.Message);
@@ -271,8 +271,8 @@ public sealed class MySqlDataSource : DbDataSource
 	private readonly ZstandardPlugin? m_zstandardPlugin;
 	private readonly MySqlConnectionOpenedCallback? m_connectionOpenedCallback;
 	private readonly MySqlProvidePasswordContext? m_providePasswordContext;
-	private readonly CancellationTokenSource? m_passwordProviderTimerCancellationTokenSource;
-	private readonly CancellationToken m_passwordProviderTimerCancellationToken;
+	private readonly CancellationTokenSource? m_periodicPasswordProviderCancellationTokenSource;
+	private readonly CancellationToken m_periodicPasswordProviderCancellationToken;
 	private readonly Timer? m_passwordProviderTimer;
 	private readonly Task? m_initialPasswordRefreshTask;
 	private bool m_isDisposed;
