@@ -85,6 +85,61 @@ public class CancelTests : IClassFixture<CancelFixture>, IDisposable
 	}
 #endif
 
+#if !MYSQL_DATA
+	[SkippableFact(ServerFeatures.Timeout)]
+	public void CancelDefinerProcedureWithKillQueryStatement()
+	{
+		// While a user's command runs a SQL SECURITY DEFINER procedure created by a different user, KILL QUERY from that user fails with
+		// ER_KILL_DENIED_ERROR. A SQL SECURITY DEFINER procedure that executes KILL QUERY (like Amazon RDS's mysql.rds_kill_query) can cancel it.
+		const string userName = "cancel_definer";
+		const string password = "Cancel-Definer1";
+		var csb = AppConfig.CreateConnectionStringBuilder();
+		m_database.Connection.Execute($@"drop procedure if exists cancel_definer_sleep;
+			create procedure cancel_definer_sleep() select sleep(5);
+			drop procedure if exists cancel_definer_kill_query;
+			create procedure cancel_definer_kill_query(in id bigint) kill query id;
+			drop user if exists '{userName}'@'%';
+			create user '{userName}'@'%' identified by '{password}';
+			grant execute on `{csb.Database}`.* to '{userName}'@'%';");
+		try
+		{
+			csb.UserID = userName;
+			csb.Password = password;
+			var killedServerThreads = new List<int>();
+			using var dataSource = new MySqlDataSourceBuilder(csb.ConnectionString)
+				.UseKillQueryStatement(id =>
+				{
+					killedServerThreads.Add(id);
+					return $"CALL cancel_definer_kill_query({id})";
+				})
+				.Build();
+			using var connection = dataSource.OpenConnection();
+			using var command = new MySqlCommand("CALL cancel_definer_sleep()", connection);
+			var task = Task.Run(async () =>
+			{
+				await Task.Delay(TimeSpan.FromSeconds(0.5));
+				command.Cancel();
+			}, TestContext.Current.CancellationToken);
+
+			var stopwatch = Stopwatch.StartNew();
+			TestUtilities.AssertExecuteScalarReturnsOneOrIsCanceled(command);
+			Assert.InRange(stopwatch.ElapsedMilliseconds, 250, 2500);
+#pragma warning disable xUnit1031 // Do not use blocking task operations in test method
+			task.Wait(TestContext.Current.CancellationToken); // shouldn't throw
+#pragma warning restore xUnit1031 // Do not use blocking task operations in test method
+			Assert.Equal([connection.ServerThread], killedServerThreads);
+
+			// the connection should still be usable
+			command.CommandText = "SELECT 1;";
+			TestUtilities.AssertIsOne(command.ExecuteScalar());
+		}
+		finally
+		{
+			m_database.Connection.Execute($"drop user if exists '{userName}'@'%';");
+		}
+	}
+#endif
+
 	[SkippableFact(ServerFeatures.StreamingResults | ServerFeatures.Timeout)]
 	public void CancelReaderAsynchronously()
 	{

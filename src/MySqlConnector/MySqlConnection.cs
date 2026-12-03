@@ -932,6 +932,27 @@ public sealed class MySqlConnection : DbConnection, ICloneable
 		}
 
 		Log.CommandHasBeenCanceled(m_logger, commandId, session.Id, isCancel ? "Cancel()" : "command timeout");
+
+		// get the statement that cancels the command (KILL QUERY, unless the data source sets another one)
+		string killQuerySql;
+		try
+		{
+			killQuerySql = m_dataSource?.KillQueryStatement is { } killQueryStatement ?
+				killQueryStatement(session.ConnectionId) :
+#if NET6_0_OR_GREATER
+				string.Create(CultureInfo.InvariantCulture, $"KILL QUERY {session.ConnectionId}");
+#else
+				FormattableString.Invariant($"KILL QUERY {session.ConnectionId}");
+#endif
+		}
+		catch (Exception ex)
+		{
+			// the function supplied to UseKillQueryStatement threw; this is called from a timer or a CancellationToken callback, so don't throw
+			Log.CancelingCommandFailed(m_logger, ex, session.Id, commandId);
+			session.AbortCancel(command);
+			return;
+		}
+
 		try
 		{
 			// open a dedicated connection to the server to kill the active query
@@ -963,15 +984,10 @@ public sealed class MySqlConnection : DbConnection, ICloneable
 			connection.m_connectionSettings = connectionSettings;
 
 			// clear the callback because this is not intended to be a user-visible MySqlConnection that will execute setup logic; it's a
-			// non-pooled connection that will execute "KILL QUERY" then immediately be closed
+			// non-pooled connection that will execute "KILL QUERY" (or the data source's kill query statement) then immediately be closed
 			connection.ConnectionOpenedCallback = null;
 
 			connection.Open();
-#if NET6_0_OR_GREATER
-			var killQuerySql = string.Create(CultureInfo.InvariantCulture, $"KILL QUERY {command.Connection!.ServerThread}");
-#else
-			var killQuerySql = FormattableString.Invariant($"KILL QUERY {command.Connection!.ServerThread}");
-#endif
 			using var killCommand = new MySqlCommand(killQuerySql, connection);
 			killCommand.CommandTimeout = cancellationTimeout < 1 ? 3 : cancellationTimeout;
 			session.DoCancel(command, killCommand);

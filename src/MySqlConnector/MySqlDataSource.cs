@@ -19,7 +19,7 @@ public sealed class MySqlDataSource : DbDataSource
 	/// <param name="connectionString">The connection string for the MySQL Server. This parameter is required.</param>
 	/// <exception cref="ArgumentNullException">Thrown if <paramref name="connectionString"/> is <c>null</c>.</exception>
 	public MySqlDataSource(string connectionString)
-		: this(connectionString ?? throw new ArgumentNullException(nameof(connectionString)), MySqlConnectorLoggingConfiguration.NullConfiguration, null, null, null, null, null, default, default, default, default)
+		: this(connectionString ?? throw new ArgumentNullException(nameof(connectionString)), MySqlConnectorLoggingConfiguration.NullConfiguration, null, null, null, null, null, default, default, default, default, default)
 	{
 	}
 
@@ -33,7 +33,8 @@ public sealed class MySqlDataSource : DbDataSource
 		TimeSpan periodicPasswordProviderSuccessRefreshInterval,
 		TimeSpan periodicPasswordProviderFailureRefreshInterval,
 		ZstandardPlugin? zstandardPlugin,
-		MySqlConnectionOpenedCallback? connectionOpenedCallback)
+		MySqlConnectionOpenedCallback? connectionOpenedCallback,
+		Func<int, string>? killQueryStatement)
 	{
 		m_connectionString = connectionString;
 		LoggingConfiguration = loggingConfiguration;
@@ -44,6 +45,7 @@ public sealed class MySqlDataSource : DbDataSource
 		m_logger = loggingConfiguration.DataSourceLogger;
 		m_zstandardPlugin = zstandardPlugin;
 		m_connectionOpenedCallback = connectionOpenedCallback;
+		KillQueryStatement = killQueryStatement;
 
 		Pool = ConnectionPool.CreatePool(m_connectionString, LoggingConfiguration, name);
 		m_id = Interlocked.Increment(ref s_lastId);
@@ -227,6 +229,8 @@ public sealed class MySqlDataSource : DbDataSource
 	internal MySqlConnectorTracingOptions TracingOptions { get; }
 
 	internal string? Name { get; }
+
+	internal Func<int, string>? KillQueryStatement { get; }
 
 	private string ProvidePasswordFromField(MySqlProvidePasswordContext context) => m_password!;
 
