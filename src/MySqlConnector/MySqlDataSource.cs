@@ -189,6 +189,15 @@ public sealed class MySqlDataSource : DbDataSource
 
 	private async ValueTask DisposeAsync(IOBehavior ioBehavior)
 	{
+		// Dispose must be idempotent (e.g. an explicit Dispose() followed by the
+		// 'using' disposal); without this guard the second call would throw
+		// ObjectDisposedException from CancellationTokenSource.Cancel() below.
+		if (m_isDisposed)
+			return;
+		m_isDisposed = true;
+
+		// dispose the timer first so no further password refreshes are scheduled
+		m_passwordProviderTimer?.Dispose();
 		if (m_passwordProviderTimerCancellationTokenSource is { } cts)
 		{
 			cts.Cancel();
@@ -199,7 +208,6 @@ public sealed class MySqlDataSource : DbDataSource
 			await Pool.ClearAsync(ioBehavior, default).ConfigureAwait(false);
 			Pool.Dispose();
 		}
-		m_isDisposed = true;
 	}
 
 	private async Task RefreshPassword()
@@ -209,14 +217,32 @@ public sealed class MySqlDataSource : DbDataSource
 			// set the password from the callback, then queue another refresh after the 'success' interval
 			m_password = await m_periodicPasswordProvider!(m_providePasswordContext!, m_passwordProviderTimerCancellationTokenSource!.Token).ConfigureAwait(false);
 			m_providePasswordCallback = ProvidePasswordFromField;
-			_ = m_passwordProviderTimer!.Change(m_periodicPasswordProviderSuccessRefreshInterval, Timeout.InfiniteTimeSpan);
+			TryScheduleRefresh(m_periodicPasswordProviderSuccessRefreshInterval);
+		}
+		catch (ObjectDisposedException)
+		{
+			// the data source was disposed while a refresh was in flight (or a refresh was queued after disposal);
+			// there is nothing to reschedule and nothing to log
 		}
 		catch (Exception e)
 		{
 			// queue a refresh after the 'failure' interval
 			Log.PeriodicPasswordProviderFailed(m_logger, e, m_id, e.Message);
-			_ = m_passwordProviderTimer!.Change(m_periodicPasswordProviderFailureRefreshInterval, Timeout.InfiniteTimeSpan);
+			TryScheduleRefresh(m_periodicPasswordProviderFailureRefreshInterval);
 			throw new MySqlException("The periodic password provider failed", e);
+		}
+	}
+
+	// Schedules the next password refresh, unless the data source has been disposed (in which case the timer
+	// has been disposed and there is nothing to reschedule).
+	private void TryScheduleRefresh(TimeSpan delay)
+	{
+		try
+		{
+			_ = m_passwordProviderTimer!.Change(delay, Timeout.InfiniteTimeSpan);
+		}
+		catch (ObjectDisposedException)
+		{
 		}
 	}
 
