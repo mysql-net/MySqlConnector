@@ -226,7 +226,10 @@ public sealed class MySqlDataSource : DbDataSource
 
 	internal MySqlConnectorTracingOptions TracingOptions { get; }
 
-	internal string? Name { get; }
+	/// <summary>
+	/// Gets the name of this <see cref="MySqlDataSource"/>, as specified by <see cref="MySqlDataSourceBuilder.UseName"/>.
+	/// </summary>
+	public string? Name { get; }
 
 	private string ProvidePasswordFromField(MySqlProvidePasswordContext context) => m_password!;
 
