@@ -62,7 +62,8 @@ public sealed class MySqlDataSource : DbDataSource
 			m_periodicPasswordProviderSuccessRefreshInterval = periodicPasswordProviderSuccessRefreshInterval;
 			m_periodicPasswordProviderFailureRefreshInterval = periodicPasswordProviderFailureRefreshInterval;
 
-			m_passwordProviderTimerCancellationTokenSource = new();
+			m_periodicPasswordProviderCancellationTokenSource = new();
+			m_periodicPasswordProviderCancellationToken = m_periodicPasswordProviderCancellationTokenSource.Token;
 			var csb = new MySqlConnectionStringBuilder(m_connectionString);
 			m_providePasswordContext = new(csb.Server, (int) csb.Port, csb.UserID, csb.Database);
 
@@ -189,7 +190,12 @@ public sealed class MySqlDataSource : DbDataSource
 
 	private async ValueTask DisposeAsync(IOBehavior ioBehavior)
 	{
-		if (m_passwordProviderTimerCancellationTokenSource is { } cts)
+		if (m_isDisposed)
+			return;
+		m_isDisposed = true;
+
+		m_passwordProviderTimer?.Dispose();
+		if (m_periodicPasswordProviderCancellationTokenSource is { } cts)
 		{
 			cts.Cancel();
 			cts.Dispose();
@@ -199,7 +205,6 @@ public sealed class MySqlDataSource : DbDataSource
 			await Pool.ClearAsync(ioBehavior, default).ConfigureAwait(false);
 			Pool.Dispose();
 		}
-		m_isDisposed = true;
 	}
 
 	private async Task RefreshPassword()
@@ -207,16 +212,28 @@ public sealed class MySqlDataSource : DbDataSource
 		try
 		{
 			// set the password from the callback, then queue another refresh after the 'success' interval
-			m_password = await m_periodicPasswordProvider!(m_providePasswordContext!, m_passwordProviderTimerCancellationTokenSource!.Token).ConfigureAwait(false);
+			m_password = await m_periodicPasswordProvider!(m_providePasswordContext!, m_periodicPasswordProviderCancellationToken).ConfigureAwait(false);
 			m_providePasswordCallback = ProvidePasswordFromField;
-			_ = m_passwordProviderTimer!.Change(m_periodicPasswordProviderSuccessRefreshInterval, Timeout.InfiniteTimeSpan);
+			SchedulePasswordRefresh(m_periodicPasswordProviderSuccessRefreshInterval);
 		}
-		catch (Exception e)
+		catch (Exception e) when (!m_periodicPasswordProviderCancellationToken.IsCancellationRequested)
 		{
 			// queue a refresh after the 'failure' interval
 			Log.PeriodicPasswordProviderFailed(m_logger, e, m_id, e.Message);
-			_ = m_passwordProviderTimer!.Change(m_periodicPasswordProviderFailureRefreshInterval, Timeout.InfiniteTimeSpan);
+			SchedulePasswordRefresh(m_periodicPasswordProviderFailureRefreshInterval);
 			throw new MySqlException("The periodic password provider failed", e);
+		}
+	}
+
+	private void SchedulePasswordRefresh(TimeSpan dueTime)
+	{
+		try
+		{
+			_ = m_passwordProviderTimer!.Change(dueTime, Timeout.InfiniteTimeSpan);
+		}
+		catch (ObjectDisposedException)
+		{
+			// .NET Framework throws (instead of returning false) if this data source was disposed while the provider was running
 		}
 	}
 
@@ -254,7 +271,8 @@ public sealed class MySqlDataSource : DbDataSource
 	private readonly ZstandardPlugin? m_zstandardPlugin;
 	private readonly MySqlConnectionOpenedCallback? m_connectionOpenedCallback;
 	private readonly MySqlProvidePasswordContext? m_providePasswordContext;
-	private readonly CancellationTokenSource? m_passwordProviderTimerCancellationTokenSource;
+	private readonly CancellationTokenSource? m_periodicPasswordProviderCancellationTokenSource;
+	private readonly CancellationToken m_periodicPasswordProviderCancellationToken;
 	private readonly Timer? m_passwordProviderTimer;
 	private readonly Task? m_initialPasswordRefreshTask;
 	private bool m_isDisposed;
