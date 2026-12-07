@@ -18,6 +18,10 @@ public static Task ClearAllPoolsAsync(CancellationToken cancellationToken = defa
 
 A Task representing the asynchronous operation.
 
+## Remarks
+
+This only clears pools used by connections that were not created from a MySqlDataSource. Pools created for a MySqlDataSource should be cleared by calling [`ClearAsync`](../../MySqlDataSource/ClearAsync/).
+
 ## See Also
 
 * class [MySqlConnection](../../MySqlConnectionType/)

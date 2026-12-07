@@ -16,6 +16,7 @@ public sealed class MySqlTransaction : DbTransaction
 | --- | --- |
 | [Connection](../MySqlTransaction/Connection/) { get; } | Gets the [`MySqlConnection`](../MySqlConnectionType/) that this transaction is associated with. |
 | override [IsolationLevel](../MySqlTransaction/IsolationLevel/) { get; } | Gets the [`IsolationLevel`](../MySqlTransaction/IsolationLevel/) of this transaction. This value is set from [`BeginTransaction`](../MySqlConnection/BeginTransaction/) or any other overload that specifies an [`IsolationLevel`](../MySqlTransaction/IsolationLevel/). |
+| override [SupportsSavepoints](../MySqlTransaction/SupportsSavepoints/) { get; } | Returns `true` because [`SaveAsync`](../MySqlTransaction/SaveAsync/), [`RollbackAsync`](../MySqlTransaction/RollbackAsync/), and [`ReleaseAsync`](../MySqlTransaction/ReleaseAsync/) are supported by [`MySqlTransaction`](../MySqlTransactionType/). |
 | override [Commit](../MySqlTransaction/Commit/)() | Commits the database transaction. |
 | override [CommitAsync](../MySqlTransaction/CommitAsync/)(…) | Asynchronously commits the database transaction. |
 | override [DisposeAsync](../MySqlTransaction/DisposeAsync/)() | Asynchronously releases any resources associated with this transaction. If it was not committed, it will be rolled back. |

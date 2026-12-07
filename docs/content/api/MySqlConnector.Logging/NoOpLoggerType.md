@@ -21,7 +21,7 @@ public sealed class NoOpLogger : IMySqlConnectorLogger
 
 ## Remarks
 
-This is the default logging implementation unless [`Provider`](../MySqlConnectorLogManager/Provider/) is set.
+This is the default logging implementation unless Provider is set.
 
 ## See Also
 

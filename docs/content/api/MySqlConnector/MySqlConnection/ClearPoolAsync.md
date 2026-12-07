@@ -20,6 +20,10 @@ public static Task ClearPoolAsync(MySqlConnection connection,
 
 A Task representing the asynchronous operation.
 
+## Remarks
+
+Idle connections are closed immediately; connections that are currently in use will be closed (instead of being returned to the pool) when they are closed or disposed.
+
 ## See Also
 
 * class [MySqlConnection](../../MySqlConnectionType/)

@@ -14,6 +14,10 @@ public static void Register(IAuthenticationPlugin plugin)
 | --- | --- |
 | plugin | The authentication plugin. |
 
+## Remarks
+
+When the server switches to an authentication method that MySqlConnector does not implement itself, a plugin registered under that method's name creates the response.
+
 ## See Also
 
 * interface [IAuthenticationPlugin](../../IAuthenticationPluginType/)

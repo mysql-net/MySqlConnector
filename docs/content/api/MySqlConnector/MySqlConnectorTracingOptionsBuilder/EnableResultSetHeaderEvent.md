@@ -4,7 +4,7 @@ title: MySqlConnectorTracingOptionsBuilder.EnableResultSetHeaderEvent method
 
 # MySqlConnectorTracingOptionsBuilder.EnableResultSetHeaderEvent method
 
-Gets or sets a value indicating whether to enable the "read-result-set-header" event. Default is false; set to true to opt in to this event.
+Sets whether to enable the "read-result-set-header" event. Default is false; set to true to opt in to this event.
 
 ```csharp
 public MySqlConnectorTracingOptionsBuilder EnableResultSetHeaderEvent(bool enable = true)

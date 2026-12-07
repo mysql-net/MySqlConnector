@@ -10,12 +10,6 @@ Controls logging for MySqlConnector.
 public static class MySqlConnectorLogManager
 ```
 
-## Public Members
-
-| name | description |
-| --- | --- |
-| static [Provider](../MySqlConnectorLogManager/Provider/) { set; } | Allows the [`IMySqlConnectorLoggerProvider`](../IMySqlConnectorLoggerProviderType/) to be set for this library. [`Provider`](../MySqlConnectorLogManager/Provider/) can be set once, and must be set before any other library methods are used. |
-
 ## See Also
 
 * namespace [MySqlConnector.Logging](../../MySqlConnectorLoggingNamespace/)

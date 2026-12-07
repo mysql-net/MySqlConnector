@@ -10,6 +10,10 @@ Clears all connection pools.
 public static void ClearAllPools()
 ```
 
+## Remarks
+
+This only clears pools used by connections that were not created from a MySqlDataSource. Pools created for a MySqlDataSource should be cleared by calling [`Clear`](../../MySqlDataSource/Clear/).
+
 ## See Also
 
 * class [MySqlConnection](../../MySqlConnectionType/)

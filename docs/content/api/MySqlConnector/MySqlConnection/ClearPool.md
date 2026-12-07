@@ -14,6 +14,10 @@ public static void ClearPool(MySqlConnection connection)
 | --- | --- |
 | connection | The [`MySqlConnection`](../../MySqlConnectionType/) whose connection pool will be cleared. |
 
+## Remarks
+
+Idle connections are closed immediately; connections that are currently in use will be closed (instead of being returned to the pool) when they are closed or disposed.
+
 ## See Also
 
 * class [MySqlConnection](../../MySqlConnectionType/)

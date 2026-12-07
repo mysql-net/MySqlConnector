@@ -161,6 +161,10 @@ public sealed class MySqlTransaction : DbTransaction
 	}
 
 #if NET5_0_OR_GREATER
+	/// <summary>
+	/// Returns <c>true</c> because <see cref="SaveAsync(string, CancellationToken)"/>, <see cref="RollbackAsync(string, CancellationToken)"/>,
+	/// and <see cref="ReleaseAsync(string, CancellationToken)"/> are supported by <see cref="MySqlTransaction"/>.
+	/// </summary>
 	public override bool SupportsSavepoints => true;
 #endif
 
