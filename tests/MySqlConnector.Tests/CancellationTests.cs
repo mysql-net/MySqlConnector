@@ -27,44 +27,22 @@ public class CancellationTests : IDisposable
 		[MemberData(nameof(GetSyncMethodSteps))]
 		public void Execute(int step, int method)
 		{
-			using var connection = new MySqlConnection(m_csb.ConnectionString);
-			connection.Open();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 0, 4000, {step}, 0;";
-			var stopwatch = Stopwatch.StartNew();
-			var ex = Assert.Throws<MySqlException>(() => s_executeMethods[method](command));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 900, 1500);
-			Assert.Equal(MySqlErrorCode.CommandTimeoutExpired, ex.ErrorCode);
-			var inner = Assert.IsType<MySqlException>(ex.InnerException);
-			Assert.Equal(MySqlErrorCode.QueryInterrupted, inner.ErrorCode);
-
-			// connection should still be usable
-			Assert.Equal(ConnectionState.Open, connection.State);
-			command.CommandText = "SELECT 1;";
-			Assert.Equal(1, command.ExecuteScalar());
+			using var connection = OpenConnection();
+			using var command = new MySqlCommand($"SELECT 0, 4000, {step}, 0;", connection) { CommandTimeout = 1 };
+			var ex = ThrowsWithin<MySqlException>(command, method, 900, 1500);
+			AssertCommandTimeoutInterruptedQuery(ex);
+			AssertConnectionIsUsable(command);
 		}
 
 		[SkipCITheory]
 		[MemberData(nameof(GetAsyncMethodSteps))]
 		public async Task ExecuteAsync(int step, int method)
 		{
-			using var connection = new MySqlConnection(m_csb.ConnectionString);
-			connection.Open();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 0, 4000, {step}, 0;";
-			var stopwatch = Stopwatch.StartNew();
-			var ex = await Assert.ThrowsAsync<MySqlException>(async () => await s_executeAsyncMethods[method](command, default));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 900, 1500);
-			Assert.Equal(MySqlErrorCode.CommandTimeoutExpired, ex.ErrorCode);
-			var inner = Assert.IsType<MySqlException>(ex.InnerException);
-			Assert.Equal(MySqlErrorCode.QueryInterrupted, inner.ErrorCode);
-
-			// connection should still be usable
-			Assert.Equal(ConnectionState.Open, connection.State);
-			command.CommandText = "SELECT 1;";
-			Assert.Equal(1, command.ExecuteScalar());
+			using var connection = OpenConnection();
+			using var command = new MySqlCommand($"SELECT 0, 4000, {step}, 0;", connection) { CommandTimeout = 1 };
+			var ex = await ThrowsWithinAsync<MySqlException>(command, method, default, 900, 1500);
+			AssertCommandTimeoutInterruptedQuery(ex);
+			AssertConnectionIsUsable(command);
 		}
 	}
 
@@ -74,44 +52,22 @@ public class CancellationTests : IDisposable
 		[MemberData(nameof(GetSyncMethodSteps))]
 		public void Execute(int step, int method)
 		{
-			using var connection = new MySqlConnection(m_csb.ConnectionString);
-			connection.Open();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 0, 4000, {step}, 2;";
-			var stopwatch = Stopwatch.StartNew();
-			var ex = Assert.Throws<MySqlException>(() => s_executeMethods[method](command));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 900, 1500);
-			Assert.Equal(MySqlErrorCode.CommandTimeoutExpired, ex.ErrorCode);
-			var inner = Assert.IsType<MySqlException>(ex.InnerException);
-			Assert.Equal(MySqlErrorCode.QueryInterrupted, inner.ErrorCode);
-
-			// connection should still be usable
-			Assert.Equal(ConnectionState.Open, connection.State);
-			command.CommandText = "SELECT 1;";
-			Assert.Equal(1, command.ExecuteScalar());
+			using var connection = OpenConnection();
+			using var command = new MySqlCommand($"SELECT 0, 4000, {step}, 2;", connection) { CommandTimeout = 1 };
+			var ex = ThrowsWithin<MySqlException>(command, method, 900, 1500);
+			AssertCommandTimeoutInterruptedQuery(ex);
+			AssertConnectionIsUsable(command);
 		}
 
 		[SkipCITheory]
 		[MemberData(nameof(GetAsyncMethodSteps))]
 		public async Task ExecuteAsync(int step, int method)
 		{
-			using var connection = new MySqlConnection(m_csb.ConnectionString);
-			connection.Open();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 0, 4000, {step}, 2;";
-			var stopwatch = Stopwatch.StartNew();
-			var ex = await Assert.ThrowsAsync<MySqlException>(async () => await s_executeAsyncMethods[method](command, default));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 900, 1500);
-			Assert.Equal(MySqlErrorCode.CommandTimeoutExpired, ex.ErrorCode);
-			var inner = Assert.IsType<MySqlException>(ex.InnerException);
-			Assert.Equal(MySqlErrorCode.QueryInterrupted, inner.ErrorCode);
-
-			// connection should still be usable
-			Assert.Equal(ConnectionState.Open, connection.State);
-			command.CommandText = "SELECT 1;";
-			Assert.Equal(1, command.ExecuteScalar());
+			using var connection = OpenConnection();
+			using var command = new MySqlCommand($"SELECT 0, 4000, {step}, 2;", connection) { CommandTimeout = 1 };
+			var ex = await ThrowsWithinAsync<MySqlException>(command, method, default, 900, 1500);
+			AssertCommandTimeoutInterruptedQuery(ex);
+			AssertConnectionIsUsable(command);
 		}
 	}
 
@@ -121,54 +77,26 @@ public class CancellationTests : IDisposable
 		[MemberData(nameof(GetSyncMethodSteps))]
 		public void Execute(int step, int method)
 		{
-			using var connection = new MySqlConnection(m_csb.ConnectionString);
-			connection.Open();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 10;
-			command.CommandText = $"SELECT 0, 4000, {step}, 0;";
-			var task = Task.Run(async () =>
-			{
-				await Task.Delay(TimeSpan.FromSeconds(1));
-				command.Cancel();
-			});
-			var stopwatch = Stopwatch.StartNew();
-			var ex = Assert.Throws<MySqlException>(() => s_executeMethods[method](command));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 900, 1500);
-			Assert.Equal(MySqlErrorCode.QueryInterrupted, ex.ErrorCode);
-			Assert.Null(ex.InnerException);
+			using var connection = OpenConnection();
+			using var command = new MySqlCommand($"SELECT 0, 4000, {step}, 0;", connection) { CommandTimeout = 10 };
+			var task = CancelAfterAsync(command, 1000);
+			var ex = ThrowsWithin<MySqlException>(command, method, 900, 1500);
+			AssertQueryInterrupted(ex);
 			task.Wait();
-
-			// connection should still be usable
-			Assert.Equal(ConnectionState.Open, connection.State);
-			command.CommandText = "SELECT 1;";
-			Assert.Equal(1, command.ExecuteScalar());
+			AssertConnectionIsUsable(command);
 		}
 
 		[SkipCITheory]
 		[MemberData(nameof(GetAsyncMethodSteps))]
 		public async Task ExecuteAsync(int step, int method)
 		{
-			using var connection = new MySqlConnection(m_csb.ConnectionString);
-			connection.Open();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 10;
-			command.CommandText = $"SELECT 0, 4000, {step}, 0;";
-			var task = Task.Run(async () =>
-			{
-				await Task.Delay(TimeSpan.FromSeconds(1));
-				command.Cancel();
-			});
-			var stopwatch = Stopwatch.StartNew();
-			var ex = await Assert.ThrowsAsync<MySqlException>(async () => await s_executeAsyncMethods[method](command, default));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 900, 1500);
-			Assert.Equal(MySqlErrorCode.QueryInterrupted, ex.ErrorCode);
-			Assert.Null(ex.InnerException);
-			task.Wait();
-
-			// connection should still be usable
-			Assert.Equal(ConnectionState.Open, connection.State);
-			command.CommandText = "SELECT 1;";
-			Assert.Equal(1, command.ExecuteScalar());
+			using var connection = OpenConnection();
+			using var command = new MySqlCommand($"SELECT 0, 4000, {step}, 0;", connection) { CommandTimeout = 10 };
+			var task = CancelAfterAsync(command, 1000);
+			var ex = await ThrowsWithinAsync<MySqlException>(command, method, default, 900, 1500);
+			AssertQueryInterrupted(ex);
+			await task;
+			AssertConnectionIsUsable(command);
 		}
 	}
 
@@ -178,22 +106,13 @@ public class CancellationTests : IDisposable
 		[MemberData(nameof(GetAsyncMethodSteps))]
 		public async Task Test(int step, int method)
 		{
-			using var connection = new MySqlConnection(m_csb.ConnectionString);
-			connection.Open();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 0;
-			command.CommandText = $"SELECT 0, 4000, {step}, 0;";
+			using var connection = OpenConnection();
+			using var command = new MySqlCommand($"SELECT 0, 4000, {step}, 0;", connection) { CommandTimeout = 0 };
 			using var source = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-			var stopwatch = Stopwatch.StartNew();
-			var ex = await Assert.ThrowsAsync<OperationCanceledException>(async () => await s_executeAsyncMethods[method](command, source.Token));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 900, 1500);
+			var ex = await ThrowsWithinAsync<OperationCanceledException>(command, method, source.Token, 900, 1500);
 			var mySqlException = Assert.IsType<MySqlException>(ex.InnerException);
 			Assert.Equal(MySqlErrorCode.QueryInterrupted, mySqlException.ErrorCode);
-
-			// connection should still be usable
-			Assert.Equal(ConnectionState.Open, connection.State);
-			command.CommandText = "SELECT 1;";
-			Assert.Equal(1, command.ExecuteScalar());
+			AssertConnectionIsUsable(command);
 		}
 	}
 
@@ -203,18 +122,13 @@ public class CancellationTests : IDisposable
 		[MemberData(nameof(GetSyncMethodSteps))]
 		public void Test(int step, int method)
 		{
-			using var connection = new MySqlConnection(m_csb.ConnectionString);
-			connection.Open();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 42, 100, {step}, 0;";
-			var stopwatch = Stopwatch.StartNew();
-			var result = s_executeMethods[method](command);
+			using var connection = OpenConnection();
+			using var command = new MySqlCommand($"SELECT 42, 100, {step}, 0;", connection) { CommandTimeout = 1 };
+			var result = ExecuteWithin(command, method, 50, 250);
 			if (method == 1)
 				Assert.Equal(0, result); // ExecuteNonQuery
 			else
 				Assert.Equal(42, result);
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 50, 250);
 		}
 	}
 
@@ -224,19 +138,14 @@ public class CancellationTests : IDisposable
 		[MemberData(nameof(GetAsyncMethodSteps))]
 		public async Task Test(int step, int method)
 		{
-			using var connection = new MySqlConnection(m_csb.ConnectionString);
-			connection.Open();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 0;
-			command.CommandText = $"SELECT 42, 100, {step}, 0;";
+			using var connection = OpenConnection();
+			using var command = new MySqlCommand($"SELECT 42, 100, {step}, 0;", connection) { CommandTimeout = 0 };
 			using var source = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-			var stopwatch = Stopwatch.StartNew();
-			var result = await s_executeAsyncMethods[method](command, source.Token);
+			var result = await ExecuteWithinAsync(command, method, source.Token, 50, 250);
 			if (method == 1)
 				Assert.Equal(0, result); // ExecuteNonQuery
 			else
 				Assert.Equal(42, result);
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 50, 250);
 		}
 	}
 
@@ -247,32 +156,19 @@ public class CancellationTests : IDisposable
 		[InlineData(1)]
 		public void Timeout(int method)
 		{
-			using var connection = new MySqlConnection(m_csb.ConnectionString);
-			connection.Open();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 0, 100, -1, 0;";
-			var stopwatch = Stopwatch.StartNew();
-			var ex = Assert.Throws<MySqlException>(() => s_executeMethods[method](command));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 900, 1500);
-			Assert.Equal(MySqlErrorCode.CommandTimeoutExpired, ex.ErrorCode);
-			var inner = Assert.IsType<MySqlException>(ex.InnerException);
-			Assert.Equal(MySqlErrorCode.QueryInterrupted, inner.ErrorCode);
+			using var connection = OpenConnection();
+			using var command = new MySqlCommand("SELECT 0, 100, -1, 0;", connection) { CommandTimeout = 1 };
+			var ex = ThrowsWithin<MySqlException>(command, method, 900, 1500);
+			AssertCommandTimeoutInterruptedQuery(ex);
 		}
 
 		[SkipCITheory]
 		[InlineData(2)]
 		public void NoTimeout(int method)
 		{
-			using var connection = new MySqlConnection(m_csb.ConnectionString);
-			connection.Open();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 42, 100, -1, 0;";
-			var stopwatch = Stopwatch.StartNew();
-			var result = s_executeMethods[method](command);
-			Assert.Equal(42, result);
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 1100, 1500);
+			using var connection = OpenConnection();
+			using var command = new MySqlCommand("SELECT 42, 100, -1, 0;", connection) { CommandTimeout = 1 };
+			Assert.Equal(42, ExecuteWithin(command, method, 1100, 1500));
 		}
 	}
 
@@ -283,32 +179,19 @@ public class CancellationTests : IDisposable
 		[InlineData(1)]
 		public async Task Timeout(int method)
 		{
-			using var connection = new MySqlConnection(m_csb.ConnectionString);
-			connection.Open();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 0, 100, -1, 0;";
-			var stopwatch = Stopwatch.StartNew();
-			var ex = await Assert.ThrowsAsync<MySqlException>(async () => await s_executeAsyncMethods[method](command, default));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 900, 1500);
-			Assert.Equal(MySqlErrorCode.CommandTimeoutExpired, ex.ErrorCode);
-			var inner = Assert.IsType<MySqlException>(ex.InnerException);
-			Assert.Equal(MySqlErrorCode.QueryInterrupted, inner.ErrorCode);
+			using var connection = OpenConnection();
+			using var command = new MySqlCommand("SELECT 0, 100, -1, 0;", connection) { CommandTimeout = 1 };
+			var ex = await ThrowsWithinAsync<MySqlException>(command, method, default, 900, 1500);
+			AssertCommandTimeoutInterruptedQuery(ex);
 		}
 
 		[SkipCITheory]
 		[InlineData(2)]
 		public async Task NoTimeout(int method)
 		{
-			using var connection = new MySqlConnection(m_csb.ConnectionString);
-			connection.Open();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 42, 100, -1, 0;";
-			var stopwatch = Stopwatch.StartNew();
-			var result = await s_executeAsyncMethods[method](command, default);
-			Assert.Equal(42, result);
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 1100, 1500);
+			using var connection = OpenConnection();
+			using var command = new MySqlCommand("SELECT 42, 100, -1, 0;", connection) { CommandTimeout = 1 };
+			Assert.Equal(42, await ExecuteWithinAsync(command, method, default, 1100, 1500));
 		}
 	}
 
@@ -318,14 +201,9 @@ public class CancellationTests : IDisposable
 		[MemberData(nameof(GetSyncMethodSteps))]
 		public void Test(int step, int method)
 		{
-			using var connection = new MySqlConnection(m_csb.ConnectionString);
-			connection.Open();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 0, 10000, {step}, 1;";
-			var stopwatch = Stopwatch.StartNew();
-			var ex = Assert.Throws<MySqlException>(() => s_executeMethods[method](command));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 2900, 3500);
+			using var connection = OpenConnection();
+			using var command = new MySqlCommand($"SELECT 0, 10000, {step}, 1;", connection) { CommandTimeout = 1 };
+			var ex = ThrowsWithin<MySqlException>(command, method, 2900, 3500);
 			Assert.Equal(MySqlErrorCode.CommandTimeoutExpired, ex.ErrorCode);
 			Assert.Null(ex.InnerException);
 
@@ -340,14 +218,9 @@ public class CancellationTests : IDisposable
 		[MemberData(nameof(GetAsyncMethodSteps))]
 		public async Task Test(int step, int method)
 		{
-			using var connection = new MySqlConnection(m_csb.ConnectionString);
-			connection.Open();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 0, 10000, {step}, 1;";
-			var stopwatch = Stopwatch.StartNew();
-			var ex = await Assert.ThrowsAsync<MySqlException>(async () => await s_executeAsyncMethods[method](command, default));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 2900, 3500);
+			using var connection = OpenConnection();
+			using var command = new MySqlCommand($"SELECT 0, 10000, {step}, 1;", connection) { CommandTimeout = 1 };
+			var ex = await ThrowsWithinAsync<MySqlException>(command, method, default, 2900, 3500);
 			Assert.Equal(MySqlErrorCode.CommandTimeoutExpired, ex.ErrorCode);
 			Assert.IsType<SocketException>(ex.InnerException);
 
@@ -358,19 +231,15 @@ public class CancellationTests : IDisposable
 
 	public class WithCancellationTimeoutIsNegativeOne : CancellationTests
 	{
+		public WithCancellationTimeoutIsNegativeOne() => m_csb.CancellationTimeout = -1;
+
 		[SkipCITheory]
 		[MemberData(nameof(GetSyncMethodSteps))]
 		public void Execute(int step, int method)
 		{
-			var csb = new MySqlConnectionStringBuilder(m_csb.ConnectionString) { CancellationTimeout = -1 };
-			using var connection = new MySqlConnection(csb.ConnectionString);
-			connection.Open();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 0, 10000, {step}, 1;";
-			var stopwatch = Stopwatch.StartNew();
-			var ex = Assert.Throws<MySqlException>(() => s_executeMethods[method](command));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 900, 1500);
+			using var connection = OpenConnection();
+			using var command = new MySqlCommand($"SELECT 0, 10000, {step}, 1;", connection) { CommandTimeout = 1 };
+			var ex = ThrowsWithin<MySqlException>(command, method, 900, 1500);
 			Assert.Equal(MySqlErrorCode.CommandTimeoutExpired, ex.ErrorCode);
 			Assert.Null(ex.InnerException);
 
@@ -382,15 +251,9 @@ public class CancellationTests : IDisposable
 		[MemberData(nameof(GetAsyncMethodSteps))]
 		public async Task ExecuteAsync(int step, int method)
 		{
-			var csb = new MySqlConnectionStringBuilder(m_csb.ConnectionString) { CancellationTimeout = -1 };
-			using var connection = new MySqlConnection(csb.ConnectionString);
-			connection.Open();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 0, 10000, {step}, 1;";
-			var stopwatch = Stopwatch.StartNew();
-			var ex = await Assert.ThrowsAsync<MySqlException>(async () => await s_executeAsyncMethods[method](command, default));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 900, 1500);
+			using var connection = OpenConnection();
+			using var command = new MySqlCommand($"SELECT 0, 10000, {step}, 1;", connection) { CommandTimeout = 1 };
+			var ex = await ThrowsWithinAsync<MySqlException>(command, method, default, 900, 1500);
 			Assert.Equal(MySqlErrorCode.CommandTimeoutExpired, ex.ErrorCode);
 			Assert.IsType<SocketException>(ex.InnerException);
 
@@ -420,49 +283,27 @@ public class CancellationTests : IDisposable
 				})
 				.Build();
 			using var connection = dataSource.OpenConnection();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 0, 4000, {step}, 0;";
-			var stopwatch = Stopwatch.StartNew();
-			var ex = Assert.Throws<MySqlException>(() => s_executeMethods[method](command));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 900, 1500);
-			Assert.Equal(MySqlErrorCode.CommandTimeoutExpired, ex.ErrorCode);
-			var inner = Assert.IsType<MySqlException>(ex.InnerException);
-			Assert.Equal(MySqlErrorCode.QueryInterrupted, inner.ErrorCode);
+			using var command = new MySqlCommand($"SELECT 0, 4000, {step}, 0;", connection) { CommandTimeout = 1 };
+			var ex = ThrowsWithin<MySqlException>(command, method, 900, 1500);
+			AssertCommandTimeoutInterruptedQuery(ex);
 			Assert.Equal([connection.ServerThread], killedServerThreads);
 			Assert.Contains($"Query CALL mysql.rds_kill_query({connection.ServerThread})", m_server.ReceivedCommands);
 			Assert.DoesNotContain($"Query KILL QUERY {connection.ServerThread}", m_server.ReceivedCommands);
-
-			// connection should still be usable
-			Assert.Equal(ConnectionState.Open, connection.State);
-			command.CommandText = "SELECT 1;";
-			Assert.Equal(1, command.ExecuteScalar());
+			AssertConnectionIsUsable(command);
 		}
 
 		[SkipCITheory]
 		[MemberData(nameof(GetAsyncMethodStepsSample))]
 		public async Task ExecuteAsync(int step, int method)
 		{
-			using var dataSource = new MySqlDataSourceBuilder(m_csb.ConnectionString)
-				.UseKillQueryStatement(id => $"CALL mysql.rds_kill_query({id})")
-				.Build();
+			using var dataSource = CreateDataSource("mysql.rds_kill_query");
 			using var connection = await dataSource.OpenConnectionAsync();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 0, 4000, {step}, 0;";
-			var stopwatch = Stopwatch.StartNew();
-			var ex = await Assert.ThrowsAsync<MySqlException>(async () => await s_executeAsyncMethods[method](command, default));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 900, 1500);
-			Assert.Equal(MySqlErrorCode.CommandTimeoutExpired, ex.ErrorCode);
-			var inner = Assert.IsType<MySqlException>(ex.InnerException);
-			Assert.Equal(MySqlErrorCode.QueryInterrupted, inner.ErrorCode);
+			using var command = new MySqlCommand($"SELECT 0, 4000, {step}, 0;", connection) { CommandTimeout = 1 };
+			var ex = await ThrowsWithinAsync<MySqlException>(command, method, default, 900, 1500);
+			AssertCommandTimeoutInterruptedQuery(ex);
 			Assert.Contains($"Query CALL mysql.rds_kill_query({connection.ServerThread})", m_server.ReceivedCommands);
 			Assert.DoesNotContain($"Query KILL QUERY {connection.ServerThread}", m_server.ReceivedCommands);
-
-			// connection should still be usable
-			Assert.Equal(ConnectionState.Open, connection.State);
-			command.CommandText = "SELECT 1;";
-			Assert.Equal(1, await command.ExecuteScalarAsync());
+			AssertConnectionIsUsable(command);
 		}
 	}
 
@@ -478,60 +319,30 @@ public class CancellationTests : IDisposable
 		[MemberData(nameof(GetSyncMethodStepsSample))]
 		public void Execute(int step, int method)
 		{
-			using var dataSource = new MySqlDataSourceBuilder(m_csb.ConnectionString)
-				.UseKillQueryStatement(id => $"CALL mysql.rds_kill_query({id})")
-				.Build();
+			using var dataSource = CreateDataSource("mysql.rds_kill_query");
 			using var connection = dataSource.OpenConnection();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 10;
-			command.CommandText = $"SELECT 0, 4000, {step}, 0;";
-			var task = Task.Run(async () =>
-			{
-				await Task.Delay(TimeSpan.FromSeconds(1));
-				command.Cancel();
-			});
-			var stopwatch = Stopwatch.StartNew();
-			var ex = Assert.Throws<MySqlException>(() => s_executeMethods[method](command));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 900, 1500);
-			Assert.Equal(MySqlErrorCode.QueryInterrupted, ex.ErrorCode);
-			Assert.Null(ex.InnerException);
+			using var command = new MySqlCommand($"SELECT 0, 4000, {step}, 0;", connection) { CommandTimeout = 10 };
+			var task = CancelAfterAsync(command, 1000);
+			var ex = ThrowsWithin<MySqlException>(command, method, 900, 1500);
+			AssertQueryInterrupted(ex);
 			task.Wait();
 			Assert.Contains($"Query CALL mysql.rds_kill_query({connection.ServerThread})", m_server.ReceivedCommands);
-
-			// connection should still be usable
-			Assert.Equal(ConnectionState.Open, connection.State);
-			command.CommandText = "SELECT 1;";
-			Assert.Equal(1, command.ExecuteScalar());
+			AssertConnectionIsUsable(command);
 		}
 
 		[SkipCITheory]
 		[MemberData(nameof(GetAsyncMethodStepsSample))]
 		public async Task ExecuteAsync(int step, int method)
 		{
-			using var dataSource = new MySqlDataSourceBuilder(m_csb.ConnectionString)
-				.UseKillQueryStatement(id => $"CALL mysql.rds_kill_query({id})")
-				.Build();
+			using var dataSource = CreateDataSource("mysql.rds_kill_query");
 			using var connection = await dataSource.OpenConnectionAsync();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 10;
-			command.CommandText = $"SELECT 0, 4000, {step}, 0;";
-			var task = Task.Run(async () =>
-			{
-				await Task.Delay(TimeSpan.FromSeconds(1));
-				command.Cancel();
-			});
-			var stopwatch = Stopwatch.StartNew();
-			var ex = await Assert.ThrowsAsync<MySqlException>(async () => await s_executeAsyncMethods[method](command, default));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 900, 1500);
-			Assert.Equal(MySqlErrorCode.QueryInterrupted, ex.ErrorCode);
-			Assert.Null(ex.InnerException);
+			using var command = new MySqlCommand($"SELECT 0, 4000, {step}, 0;", connection) { CommandTimeout = 10 };
+			var task = CancelAfterAsync(command, 1000);
+			var ex = await ThrowsWithinAsync<MySqlException>(command, method, default, 900, 1500);
+			AssertQueryInterrupted(ex);
 			await task;
 			Assert.Contains($"Query CALL mysql.rds_kill_query({connection.ServerThread})", m_server.ReceivedCommands);
-
-			// connection should still be usable
-			Assert.Equal(ConnectionState.Open, connection.State);
-			command.CommandText = "SELECT 1;";
-			Assert.Equal(1, await command.ExecuteScalarAsync());
+			AssertConnectionIsUsable(command);
 		}
 	}
 
@@ -547,25 +358,15 @@ public class CancellationTests : IDisposable
 		[MemberData(nameof(GetAsyncMethodStepsSample))]
 		public async Task Test(int step, int method)
 		{
-			using var dataSource = new MySqlDataSourceBuilder(m_csb.ConnectionString)
-				.UseKillQueryStatement(id => $"CALL mysql.rds_kill_query({id})")
-				.Build();
+			using var dataSource = CreateDataSource("mysql.rds_kill_query");
 			using var connection = await dataSource.OpenConnectionAsync();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 0;
-			command.CommandText = $"SELECT 0, 4000, {step}, 0;";
+			using var command = new MySqlCommand($"SELECT 0, 4000, {step}, 0;", connection) { CommandTimeout = 0 };
 			using var source = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-			var stopwatch = Stopwatch.StartNew();
-			var ex = await Assert.ThrowsAsync<OperationCanceledException>(async () => await s_executeAsyncMethods[method](command, source.Token));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 900, 1500);
+			var ex = await ThrowsWithinAsync<OperationCanceledException>(command, method, source.Token, 900, 1500);
 			var mySqlException = Assert.IsType<MySqlException>(ex.InnerException);
 			Assert.Equal(MySqlErrorCode.QueryInterrupted, mySqlException.ErrorCode);
 			Assert.Contains($"Query CALL mysql.rds_kill_query({connection.ServerThread})", m_server.ReceivedCommands);
-
-			// connection should still be usable
-			Assert.Equal(ConnectionState.Open, connection.State);
-			command.CommandText = "SELECT 1;";
-			Assert.Equal(1, await command.ExecuteScalarAsync());
+			AssertConnectionIsUsable(command);
 		}
 	}
 
@@ -582,25 +383,13 @@ public class CancellationTests : IDisposable
 		[MemberData(nameof(GetSyncMethodStepsSample))]
 		public void Execute(int step, int method)
 		{
-			using var dataSource = new MySqlDataSourceBuilder(m_csb.ConnectionString)
-				.UseKillQueryStatement(id => $"CALL admin.kill_query({id})")
-				.Build();
+			using var dataSource = CreateDataSource("admin.kill_query");
 			using var connection = dataSource.OpenConnection();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 0, 4000, {step}, 0;";
-			var stopwatch = Stopwatch.StartNew();
-			var ex = Assert.Throws<MySqlException>(() => s_executeMethods[method](command));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 900, 1500);
-			Assert.Equal(MySqlErrorCode.CommandTimeoutExpired, ex.ErrorCode);
-			var inner = Assert.IsType<MySqlException>(ex.InnerException);
-			Assert.Equal(MySqlErrorCode.QueryInterrupted, inner.ErrorCode);
+			using var command = new MySqlCommand($"SELECT 0, 4000, {step}, 0;", connection) { CommandTimeout = 1 };
+			var ex = ThrowsWithin<MySqlException>(command, method, 900, 1500);
+			AssertCommandTimeoutInterruptedQuery(ex);
 			Assert.Contains($"Query CALL admin.kill_query({connection.ServerThread})", m_server.ReceivedCommands);
-
-			// connection should still be usable
-			Assert.Equal(ConnectionState.Open, connection.State);
-			command.CommandText = "SELECT 1;";
-			Assert.Equal(1, command.ExecuteScalar());
+			AssertConnectionIsUsable(command);
 		}
 	}
 
@@ -617,15 +406,10 @@ public class CancellationTests : IDisposable
 		public void Execute(int step, int method)
 		{
 			// without UseKillQueryStatement, the soft cancellation fails, so the connection is closed when CancellationTimeout (two seconds) expires
-			using var connection = new MySqlConnection(m_csb.ConnectionString);
-			connection.Open();
+			using var connection = OpenConnection();
 			var serverThread = connection.ServerThread;
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 0, 10000, {step}, 0;";
-			var stopwatch = Stopwatch.StartNew();
-			var ex = Assert.Throws<MySqlException>(() => s_executeMethods[method](command));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 2900, 3500);
+			using var command = new MySqlCommand($"SELECT 0, 10000, {step}, 0;", connection) { CommandTimeout = 1 };
+			var ex = ThrowsWithin<MySqlException>(command, method, 2900, 3500);
 			Assert.Equal(MySqlErrorCode.CommandTimeoutExpired, ex.ErrorCode);
 			Assert.False(ex.InnerException is MySqlException { ErrorCode: MySqlErrorCode.QueryInterrupted });
 			Assert.Contains($"Query KILL QUERY {serverThread}", m_server.ReceivedCommands);
@@ -643,17 +427,11 @@ public class CancellationTests : IDisposable
 		public void Execute(int step, int method)
 		{
 			// the server doesn't have mysql.rds_kill_query, and KILL QUERY isn't sent instead, so the connection is closed when CancellationTimeout expires
-			using var dataSource = new MySqlDataSourceBuilder(m_csb.ConnectionString)
-				.UseKillQueryStatement(id => $"CALL mysql.rds_kill_query({id})")
-				.Build();
+			using var dataSource = CreateDataSource("mysql.rds_kill_query");
 			using var connection = dataSource.OpenConnection();
 			var serverThread = connection.ServerThread;
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 0, 10000, {step}, 0;";
-			var stopwatch = Stopwatch.StartNew();
-			var ex = Assert.Throws<MySqlException>(() => s_executeMethods[method](command));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 2900, 3500);
+			using var command = new MySqlCommand($"SELECT 0, 10000, {step}, 0;", connection) { CommandTimeout = 1 };
+			var ex = ThrowsWithin<MySqlException>(command, method, 2900, 3500);
 			Assert.Equal(MySqlErrorCode.CommandTimeoutExpired, ex.ErrorCode);
 			Assert.Contains($"Query CALL mysql.rds_kill_query({serverThread})", m_server.ReceivedCommands);
 			Assert.DoesNotContain($"Query KILL QUERY {serverThread}", m_server.ReceivedCommands);
@@ -680,12 +458,8 @@ public class CancellationTests : IDisposable
 				.Build();
 			using var connection = dataSource.OpenConnection();
 			var serverThread = connection.ServerThread;
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 0, 10000, {step}, 0;";
-			var stopwatch = Stopwatch.StartNew();
-			var ex = Assert.Throws<MySqlException>(() => s_executeMethods[method](command));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 2900, 3500);
+			using var command = new MySqlCommand($"SELECT 0, 10000, {step}, 0;", connection) { CommandTimeout = 1 };
+			var ex = ThrowsWithin<MySqlException>(command, method, 2900, 3500);
 			Assert.Equal(MySqlErrorCode.CommandTimeoutExpired, ex.ErrorCode);
 			Assert.Equal(1, calls);
 			Assert.DoesNotContain($"Query KILL QUERY {serverThread}", m_server.ReceivedCommands);
@@ -703,14 +477,8 @@ public class CancellationTests : IDisposable
 				.UseKillQueryStatement(id => throw new InvalidOperationException("test"))
 				.Build();
 			using var connection = dataSource.OpenConnection();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 0, 10000, {step}, 0;";
-			var task = Task.Run(async () =>
-			{
-				await Task.Delay(TimeSpan.FromMilliseconds(500));
-				command.Cancel();
-			});
+			using var command = new MySqlCommand($"SELECT 0, 10000, {step}, 0;", connection) { CommandTimeout = 1 };
+			var task = CancelAfterAsync(command, 500);
 			var ex = Assert.Throws<MySqlException>(() => s_executeMethods[method](command));
 			Assert.Equal(MySqlErrorCode.CommandTimeoutExpired, ex.ErrorCode);
 			task.Wait();
@@ -718,32 +486,103 @@ public class CancellationTests : IDisposable
 		}
 	}
 
-	public static IEnumerable<object[]> GetSyncMethodSteps()
-	{
-		for (var step = 1; step <= 12; step++)
-		{
-			for (var method = 0; method < s_executeMethods.Length; method++)
-			{
-				yield return new object[] { step, method };
-			}
-		}
-	}
+	public static IEnumerable<object[]> GetSyncMethodSteps() => GetMethodSteps(s_executeMethods.Length);
 
-	public static IEnumerable<object[]> GetAsyncMethodSteps()
-	{
-		for (var step = 1; step <= 12; step++)
-		{
-			for (var method = 0; method < s_executeAsyncMethods.Length; method++)
-			{
-				yield return new object[] { step, method };
-			}
-		}
-	}
+	public static IEnumerable<object[]> GetAsyncMethodSteps() => GetMethodSteps(s_executeAsyncMethods.Length);
 
 	// The step at which the command is cancelled doesn't affect which statement cancels it, so only a few steps are tested.
 	public static IEnumerable<object[]> GetSyncMethodStepsSample() => GetSyncMethodSteps().Where(x => (int) x[0] is 1 or 6 or 12);
 
 	public static IEnumerable<object[]> GetAsyncMethodStepsSample() => GetAsyncMethodSteps().Where(x => (int) x[0] is 1 or 6 or 12);
+
+	private static IEnumerable<object[]> GetMethodSteps(int methodCount)
+	{
+		for (var step = 1; step <= 12; step++)
+		{
+			for (var method = 0; method < methodCount; method++)
+			{
+				yield return new object[] { step, method };
+			}
+		}
+	}
+
+	private MySqlConnection OpenConnection()
+	{
+		var connection = new MySqlConnection(m_csb.ConnectionString);
+		connection.Open();
+		return connection;
+	}
+
+	// Creates a data source that cancels a query by calling the specified stored procedure instead of executing KILL QUERY.
+	private MySqlDataSource CreateDataSource(string killQueryProcedure) =>
+		new MySqlDataSourceBuilder(m_csb.ConnectionString)
+			.UseKillQueryStatement(id => $"CALL {killQueryProcedure}({id})")
+			.Build();
+
+	private static Task CancelAfterAsync(MySqlCommand command, int milliseconds) =>
+		Task.Run(async () =>
+		{
+			await Task.Delay(milliseconds);
+			command.Cancel();
+		});
+
+	// Executes the command (which must succeed) and asserts that it took the expected amount of time.
+	private static int ExecuteWithin(MySqlCommand command, int method, int minimumMilliseconds, int maximumMilliseconds)
+	{
+		var stopwatch = Stopwatch.StartNew();
+		var result = s_executeMethods[method](command);
+		Assert.InRange(stopwatch.ElapsedMilliseconds, minimumMilliseconds, maximumMilliseconds);
+		return result;
+	}
+
+	private static async Task<int> ExecuteWithinAsync(MySqlCommand command, int method, CancellationToken token, int minimumMilliseconds, int maximumMilliseconds)
+	{
+		var stopwatch = Stopwatch.StartNew();
+		var result = await s_executeAsyncMethods[method](command, token);
+		Assert.InRange(stopwatch.ElapsedMilliseconds, minimumMilliseconds, maximumMilliseconds);
+		return result;
+	}
+
+	// Executes the command (which must throw) and asserts that it took the expected amount of time.
+	private static TException ThrowsWithin<TException>(MySqlCommand command, int method, int minimumMilliseconds, int maximumMilliseconds)
+		where TException : Exception
+	{
+		var stopwatch = Stopwatch.StartNew();
+		var ex = Assert.Throws<TException>(() => s_executeMethods[method](command));
+		Assert.InRange(stopwatch.ElapsedMilliseconds, minimumMilliseconds, maximumMilliseconds);
+		return ex;
+	}
+
+	private static async Task<TException> ThrowsWithinAsync<TException>(MySqlCommand command, int method, CancellationToken token, int minimumMilliseconds, int maximumMilliseconds)
+		where TException : Exception
+	{
+		var stopwatch = Stopwatch.StartNew();
+		var ex = await Assert.ThrowsAsync<TException>(async () => await s_executeAsyncMethods[method](command, token));
+		Assert.InRange(stopwatch.ElapsedMilliseconds, minimumMilliseconds, maximumMilliseconds);
+		return ex;
+	}
+
+	// CommandTimeout expired, and the query was successfully cancelled on the server.
+	private static void AssertCommandTimeoutInterruptedQuery(MySqlException ex)
+	{
+		Assert.Equal(MySqlErrorCode.CommandTimeoutExpired, ex.ErrorCode);
+		var inner = Assert.IsType<MySqlException>(ex.InnerException);
+		Assert.Equal(MySqlErrorCode.QueryInterrupted, inner.ErrorCode);
+	}
+
+	// MySqlCommand.Cancel was called, and the query was successfully cancelled on the server.
+	private static void AssertQueryInterrupted(MySqlException ex)
+	{
+		Assert.Equal(MySqlErrorCode.QueryInterrupted, ex.ErrorCode);
+		Assert.Null(ex.InnerException);
+	}
+
+	private static void AssertConnectionIsUsable(MySqlCommand command)
+	{
+		Assert.Equal(ConnectionState.Open, command.Connection.State);
+		command.CommandText = "SELECT 1;";
+		Assert.Equal(1, command.ExecuteScalar());
+	}
 
 	private static readonly Func<MySqlCommand, int>[] s_executeMethods = [ExecuteScalar, ExecuteNonQuery, ExecuteReader];
 	private static readonly Func<MySqlCommand, CancellationToken, Task<int>>[] s_executeAsyncMethods = [ExecuteScalarAsync, ExecuteNonQueryAsync, ExecuteReaderAsync];
