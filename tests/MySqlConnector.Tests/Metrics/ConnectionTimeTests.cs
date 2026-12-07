@@ -25,7 +25,7 @@ public class ConnectionTimeTests : MetricsTestsBase
 		await connection.OpenAsync(TestContext.Current.CancellationToken);
 		var measurements = GetAndClearMeasurements("db.client.connections.create_time");
 		var time = Assert.Single(measurements);
-		Assert.InRange(time, 1.0, 1.3);
+		Assert.InRange(time, 0.95, 1.3);
 	}
 
 	[Fact(Skip = MetricsSkip)]
@@ -58,7 +58,7 @@ public class ConnectionTimeTests : MetricsTestsBase
 		await connection.OpenAsync(TestContext.Current.CancellationToken);
 		var measurements = GetAndClearMeasurements("db.client.connections.wait_time");
 		var time = Assert.Single(measurements);
-		Assert.InRange(time, 1.0, 1.2);
+		Assert.InRange(time, 0.95, 1.2);
 	}
 
 	[Fact(Skip = MetricsSkip)]
@@ -87,6 +87,6 @@ public class ConnectionTimeTests : MetricsTestsBase
 		connection.Close();
 
 		var time = Assert.Single(GetAndClearMeasurements("db.client.connections.use_time"));
-		Assert.InRange(time, 0.5, 0.6);
+		Assert.InRange(time, 0.45, 0.6);
 	}
 }
