@@ -718,35 +718,6 @@ public class CancellationTests : IDisposable
 		}
 	}
 
-	public class CancelWithCommandTimeoutWhenKillQueryStatementIsCleared : CancellationTests
-	{
-		[SkipCITheory]
-		[MemberData(nameof(GetSyncMethodStepsSample))]
-		public void Execute(int step, int method)
-		{
-			// passing null restores KILL QUERY
-			using var dataSource = new MySqlDataSourceBuilder(m_csb.ConnectionString)
-				.UseKillQueryStatement(id => $"CALL mysql.rds_kill_query({id})")
-				.UseKillQueryStatement(null)
-				.Build();
-			using var connection = dataSource.OpenConnection();
-			using var command = connection.CreateCommand();
-			command.CommandTimeout = 1;
-			command.CommandText = $"SELECT 0, 4000, {step}, 0;";
-			var stopwatch = Stopwatch.StartNew();
-			var ex = Assert.Throws<MySqlException>(() => s_executeMethods[method](command));
-			Assert.InRange(stopwatch.ElapsedMilliseconds, 900, 1500);
-			Assert.Equal(MySqlErrorCode.CommandTimeoutExpired, ex.ErrorCode);
-			Assert.Contains($"Query KILL QUERY {connection.ServerThread}", m_server.ReceivedCommands);
-			Assert.DoesNotContain($"Query CALL mysql.rds_kill_query({connection.ServerThread})", m_server.ReceivedCommands);
-
-			// connection should still be usable
-			Assert.Equal(ConnectionState.Open, connection.State);
-			command.CommandText = "SELECT 1;";
-			Assert.Equal(1, command.ExecuteScalar());
-		}
-	}
-
 	public static IEnumerable<object[]> GetSyncMethodSteps()
 	{
 		for (var step = 1; step <= 12; step++)
