@@ -123,7 +123,7 @@ public sealed class FakeMySqlServer
 		lock (m_lock)
 		{
 			if (connectionId >= 1 && connectionId <= m_connections.Count)
-				m_connections[connectionId - 1].CancelQueryEvent.Set();
+				m_connections[connectionId - 1].CancelQuery();
 		}
 	}
 

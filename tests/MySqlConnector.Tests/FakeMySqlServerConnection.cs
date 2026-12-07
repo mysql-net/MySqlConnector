@@ -16,10 +16,10 @@ internal sealed class FakeMySqlServerConnection
 	{
 		m_server = server ?? throw new ArgumentNullException(nameof(server));
 		m_connectionId = connectionId;
-		CancelQueryEvent = new();
+		m_queryCancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
 	}
 
-	public ManualResetEventSlim CancelQueryEvent { get; }
+	public void CancelQuery() => m_queryCancelled.TrySetResult(true);
 
 	public async Task RunAsync(TcpClient client, CancellationToken token)
 	{
@@ -184,7 +184,7 @@ internal sealed class FakeMySqlServerConnection
 									if (ignoreCancellation)
 										await Task.Delay(delay, token);
 									else
-										queryInterrupted = CancelQueryEvent.Wait(delay, token);
+										queryInterrupted = await WaitForQueryCanceledAsync(delay, token);
 
 									for (var step = 1; step < pauseStep; step++)
 										await SendAsync(stream, step, x => x.Write(packets[step]));
@@ -200,7 +200,7 @@ internal sealed class FakeMySqlServerConnection
 											if (ignoreCancellation)
 												await Task.Delay(delay, token);
 											else
-												queryInterrupted = CancelQueryEvent.Wait(delay, token);
+												queryInterrupted = await WaitForQueryCanceledAsync(delay, token);
 										}
 
 										await SendAsync(stream, step, x => x.Write(packets[queryInterrupted ? 0 : step]));
@@ -235,7 +235,6 @@ internal sealed class FakeMySqlServerConnection
 							}
 							else if (query == "SELECT SLEEP(0) INTO @__MySqlConnector__Sleep;")
 							{
-								var wasSet = CancelQueryEvent.Wait(0, token);
 								await SendAsync(stream, 1, WriteOk);
 							}
 							else if (query == "select infinity")
@@ -324,6 +323,16 @@ internal sealed class FakeMySqlServerConnection
 		{
 			m_server.SetServerException(ex);
 		}
+	}
+
+	// Waits for another connection to cancel this connection's query; returns false if that doesn't happen within 'delay' milliseconds.
+	private async Task<bool> WaitForQueryCanceledAsync(int delay, CancellationToken token)
+	{
+		var delayTask = Task.Delay(delay, token);
+		if (await Task.WhenAny(m_queryCancelled.Task, delayTask) != delayTask)
+			return true;
+		token.ThrowIfCancellationRequested();
+		return false;
 	}
 
 	private static async Task SendAsync(Stream stream, int sequenceNumber, Action<BinaryWriter> writePayload)
@@ -430,4 +439,5 @@ internal sealed class FakeMySqlServerConnection
 
 	private readonly FakeMySqlServer m_server;
 	private readonly int m_connectionId;
+	private readonly TaskCompletionSource<bool> m_queryCancelled;
 }
