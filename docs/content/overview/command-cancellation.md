@@ -41,3 +41,35 @@ The mechanisms for cancelling a command are:
 To distinguish a soft cancellation from `CommandTimeout` vs a hard cancellation from `CancellationTimeout`, check the inner exception of the `CommandTimeoutExpired` `MySqlException`: a soft cancellation will have a `QueryInterrupted` `MySqlException` as its `InnerException`.
 
 To always perform a hard cancellation immediately when `CommandTimeout` expires, set `CancellationTimeout=-1` in the connection string. This was the default behavior of MySqlConnector prior to version 1.1.0.
+
+### Stored Procedures
+
+`KILL QUERY` fails with `ER_KILL_DENIED_ERROR` ("You are not owner of thread") while the command is running a stored procedure that was created by a different MySQL user and uses `SQL SECURITY DEFINER` (the default). MySQL Server runs the procedure in its definer's security context, so the user that opened the connection no longer owns it. The soft cancellation fails, and the query keeps running on the server.
+
+To cancel these commands, create the connection from a `MySqlDataSource` built with `UseKillQueryStatement`, and supply a statement that can kill the query. MySqlConnector calls the function with the server thread ID of the connection (see `MySqlConnection.ServerThread`) and executes the statement it returns instead of `KILL QUERY`. Everything else about cancellation works as described above.
+
+On Amazon RDS and Aurora, use [`mysql.rds_kill_query`](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/mysql-stored-proc-ending.html). Users other than the master user need `GRANT EXECUTE ON PROCEDURE mysql.rds_kill_query TO 'user'@'%'`.
+
+```csharp
+using var dataSource = new MySqlDataSourceBuilder(connectionString)
+	.UseKillQueryStatement(serverThread => $"CALL mysql.rds_kill_query({serverThread})")
+	.Build();
+using var connection = await dataSource.OpenConnectionAsync();
+```
+
+On other servers, a user with the `CONNECTION_ADMIN` (or `SUPER`) privilege can create a `SQL SECURITY DEFINER` procedure that executes `KILL QUERY`:
+
+```sql
+CREATE PROCEDURE admin.kill_query(IN thread_id BIGINT) SQL SECURITY DEFINER KILL QUERY thread_id;
+GRANT EXECUTE ON PROCEDURE admin.kill_query TO 'user'@'%';
+```
+
+```csharp
+using var dataSource = new MySqlDataSourceBuilder(connectionString)
+	.UseKillQueryStatement(serverThread => $"CALL admin.kill_query({serverThread})")
+	.Build();
+```
+
+Because the procedure runs with its definer's privileges, any user that can execute it can cancel any query on the server, so only grant `EXECUTE` to the users that need it.
+
+The statement is only used for connections created by that data source, so only set it for data sources whose server has the procedure. If the statement fails, or the function throws an exception, the soft cancellation fails, `KILL QUERY` is not tried, and the connection is closed when `CancellationTimeout` expires. Alternatively, use `SQL SECURITY INVOKER` for procedures that might need to be cancelled, or give the user the `CONNECTION_ADMIN` privilege.

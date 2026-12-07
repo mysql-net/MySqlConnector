@@ -77,6 +77,14 @@ public sealed class FakeMySqlServer
 	// When set, COM_INIT_DB for this database name fails with ER_BAD_DB_ERROR (as though the database had been dropped).
 	public string UnknownDatabase { get; set; }
 
+	// When true, KILL QUERY fails with ER_KILL_DENIED_ERROR, as it does while the query is running inside a
+	// SQL SECURITY DEFINER stored routine created by a different user.
+	public bool DenyKillQuery { get; set; }
+
+	// When set, the server provides a stored procedure with this name (e.g., Amazon RDS's mysql.rds_kill_query) that takes a
+	// connection ID and kills its query, even when KILL QUERY is denied.
+	public string KillQueryProcedure { get; set; }
+
 	// The commands received from all clients, e.g., "ResetConnection", "Query SET NAMES utf8mb4;", "InitDatabase db1".
 	public IReadOnlyList<string> ReceivedCommands
 	{
