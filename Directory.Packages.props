@@ -22,7 +22,7 @@
     <PackageVersion Include="NLog" Version="4.7.15" />
     <PackageVersion Include="Serilog" Version="2.12.0" />
     <PackageVersion Include="System.Diagnostics.DiagnosticSource" Version="10.0.15" />
-    <PackageVersion Include="System.Text.Json" Version="10.0.15" />
+    <PackageVersion Include="System.Text.Json" Version="10.0.16" />
     <PackageVersion Include="System.Threading.Tasks.Extensions" Version="4.6.3" />
     <PackageVersion Include="xunit.v3" Version="4.0.3" />
     <PackageVersion Include="YamlDotNet" Version="18.1.0" />
