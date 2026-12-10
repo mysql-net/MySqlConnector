@@ -1,4 +1,6 @@
-namespace MySqlConnector.DependencyInjection.Tests;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace MySqlConnector.Tests;
 
 public class DependencyInjectionTests
 {
@@ -35,11 +37,12 @@ public class DependencyInjectionTests
 
 		await using var serviceProvider = serviceCollection.BuildServiceProvider();
 
-		await using var connection = serviceProvider.GetRequiredService<DbConnection>();
+		using var connection = serviceProvider.GetRequiredService<DbConnection>();
 		Assert.IsAssignableFrom<MySqlConnection>(connection);
 		Assert.Equal(c_connectionString, connection.ConnectionString);
 	}
 
+#if NET7_0_OR_GREATER
 	[Fact]
 	public async Task DbDataSourceIsRegistered()
 	{
@@ -54,6 +57,7 @@ public class DependencyInjectionTests
 		Assert.IsAssignableFrom<MySqlConnection>(connection);
 		Assert.Equal(c_connectionString, connection.ConnectionString);
 	}
+#endif
 
 	[Fact]
 	public async Task MySqlDataSourceCanSetName()
@@ -195,11 +199,12 @@ public class DependencyInjectionTests
 
 		await using var serviceProvider = serviceCollection.BuildServiceProvider();
 
-		await using var connection = serviceProvider.GetRequiredKeyedService<DbConnection>("key");
+		using var connection = serviceProvider.GetRequiredKeyedService<DbConnection>("key");
 		Assert.IsAssignableFrom<MySqlConnection>(connection);
 		Assert.Equal(c_connectionString, connection.ConnectionString);
 	}
 
+#if NET7_0_OR_GREATER
 	[Fact]
 	public async Task KeyedDbDataSourceIsRegistered()
 	{
@@ -214,6 +219,7 @@ public class DependencyInjectionTests
 		Assert.IsAssignableFrom<MySqlConnection>(connection);
 		Assert.Equal(c_connectionString, connection.ConnectionString);
 	}
+#endif
 
 	private const string c_connectionString = "Server=localhost;User ID=root;Password=pass";
 }

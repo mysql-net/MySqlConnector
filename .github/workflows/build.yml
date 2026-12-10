@@ -90,7 +90,7 @@ jobs:
 
       # tar preserves the execute permissions that xUnit v3 test executables need on Linux
       - name: Archive test binaries
-        run: tar -cf test-binaries.tar artifacts/bin/Conformance.Tests artifacts/bin/IntegrationTests artifacts/bin/MySqlConnector.DependencyInjection.Tests artifacts/bin/MySqlConnector.Tests
+        run: tar -cf test-binaries.tar artifacts/bin/Conformance.Tests artifacts/bin/IntegrationTests artifacts/bin/MySqlConnector.Tests
 
       - name: Upload test binaries
         uses: actions/upload-artifact@v7.0.2
