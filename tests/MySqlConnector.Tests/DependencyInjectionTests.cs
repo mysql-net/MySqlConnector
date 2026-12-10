@@ -38,7 +38,7 @@ public class DependencyInjectionTests
 		await using var serviceProvider = serviceCollection.BuildServiceProvider();
 
 		using var connection = serviceProvider.GetRequiredService<DbConnection>();
-		Assert.IsAssignableFrom<MySqlConnection>(connection);
+		Assert.IsType<MySqlConnection>(connection, exactMatch: false);
 		Assert.Equal(c_connectionString, connection.ConnectionString);
 	}
 
@@ -52,9 +52,9 @@ public class DependencyInjectionTests
 		await using var serviceProvider = serviceCollection.BuildServiceProvider();
 
 		await using var dataSource = serviceProvider.GetRequiredService<DbDataSource>();
-		Assert.IsAssignableFrom<MySqlDataSource>(dataSource);
+		Assert.IsType<MySqlDataSource>(dataSource, exactMatch: false);
 		await using var connection = dataSource.CreateConnection();
-		Assert.IsAssignableFrom<MySqlConnection>(connection);
+		Assert.IsType<MySqlConnection>(connection, exactMatch: false);
 		Assert.Equal(c_connectionString, connection.ConnectionString);
 	}
 #endif
@@ -200,7 +200,7 @@ public class DependencyInjectionTests
 		await using var serviceProvider = serviceCollection.BuildServiceProvider();
 
 		using var connection = serviceProvider.GetRequiredKeyedService<DbConnection>("key");
-		Assert.IsAssignableFrom<MySqlConnection>(connection);
+		Assert.IsType<MySqlConnection>(connection, exactMatch: false);
 		Assert.Equal(c_connectionString, connection.ConnectionString);
 	}
 
@@ -214,9 +214,9 @@ public class DependencyInjectionTests
 		await using var serviceProvider = serviceCollection.BuildServiceProvider();
 
 		await using var dataSource = serviceProvider.GetRequiredKeyedService<DbDataSource>("key");
-		Assert.IsAssignableFrom<MySqlDataSource>(dataSource);
+		Assert.IsType<MySqlDataSource>(dataSource, exactMatch: false);
 		await using var connection = dataSource.CreateConnection();
-		Assert.IsAssignableFrom<MySqlConnection>(connection);
+		Assert.IsType<MySqlConnection>(connection, exactMatch: false);
 		Assert.Equal(c_connectionString, connection.ConnectionString);
 	}
 #endif
