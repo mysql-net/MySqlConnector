@@ -771,6 +771,22 @@ internal sealed partial class ServerSession : IServerCapabilities
 		return session;
 	}
 
+	public async ValueTask ResetConnectionAsync(IOBehavior ioBehavior, CancellationToken cancellationToken)
+	{
+		await SendAsync(ResetConnectionPayload.Instance, ioBehavior, cancellationToken).ConfigureAwait(false);
+		var payload = await ReceiveReplyAsync(ioBehavior, cancellationToken).ConfigureAwait(false);
+		OkPayload.Verify(payload.Span, this);
+
+		// MySQL resets the character set to the server default (https://bugs.mysql.com/bug.php?id=97633).
+		// MariaDB preserves it, so no SET NAMES is needed.
+		if (!ServerVersion.IsMariaDb)
+		{
+			await SendAsync(m_setNamesPayload, ioBehavior, cancellationToken).ConfigureAwait(false);
+			payload = await ReceiveReplyAsync(ioBehavior, cancellationToken).ConfigureAwait(false);
+			OkPayload.Verify(payload.Span, this);
+		}
+	}
+
 	public async Task<bool> TryResetConnectionAsync(ConnectionSettings cs, MySqlConnection connection, IOBehavior ioBehavior, CancellationToken cancellationToken)
 	{
 		VerifyState(State.Connected);
