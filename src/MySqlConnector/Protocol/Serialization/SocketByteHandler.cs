@@ -115,7 +115,13 @@ internal sealed class SocketByteHandler : IByteHandler
 
 		try
 		{
-			m_socket.Send(data, SocketFlags.None);
+			while (!data.IsEmpty)
+			{
+				var sent = m_socket.Send(data, SocketFlags.None);
+				if (sent == 0)
+					throw new IOException("The socket closed before the packet was sent.");
+				data = data[sent..];
+			}
 			return default;
 		}
 		catch (Exception ex)
@@ -126,12 +132,19 @@ internal sealed class SocketByteHandler : IByteHandler
 
 	private async ValueTask DoWriteBytesAsync(ReadOnlyMemory<byte> data)
 	{
+		while (!data.IsEmpty)
+		{
 #if !NETCOREAPP2_1_OR_GREATER && !NETSTANDARD2_1_OR_GREATER
-		m_socketAwaitable.EventArgs.SetBuffer(MemoryMarshal.AsMemory(data));
-		await m_socket.SendAsync(m_socketAwaitable);
+			m_socketAwaitable.EventArgs.SetBuffer(MemoryMarshal.AsMemory(data));
+			await m_socket.SendAsync(m_socketAwaitable);
+			var sent = m_socketAwaitable.EventArgs.BytesTransferred;
 #else
-		await m_socket.SendAsync(data, SocketFlags.None).ConfigureAwait(false);
+			var sent = await m_socket.SendAsync(data, SocketFlags.None).ConfigureAwait(false);
 #endif
+			if (sent == 0)
+				throw new IOException("The socket closed before the packet was sent.");
+			data = data[sent..];
+		}
 	}
 
 	private readonly Socket m_socket;
