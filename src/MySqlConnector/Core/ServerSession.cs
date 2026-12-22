@@ -2243,7 +2243,7 @@ internal sealed partial class ServerSession : IServerCapabilities
 		return exception;
 	}
 
-	private void ClearPreparedStatements()
+	public void ClearPreparedStatements()
 	{
 		if (m_preparedStatements is not null)
 		{
