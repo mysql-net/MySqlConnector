@@ -51,9 +51,8 @@ internal sealed class OkPayload
 	public static void Verify(ReadOnlySpan<byte> span, IServerCapabilities serverCapabilities) =>
 		Read(span, serverCapabilities, createPayload: false);
 
-	private static OkPayload? Read(ReadOnlySpan<byte> span, IServerCapabilities serverCapabilities, bool createPayload)
+	internal static (ulong AffectedRows, ulong LastInsertId, ServerStatus Status, int Warnings) ReadHeader(ref ByteArrayReader reader, IServerCapabilities serverCapabilities)
 	{
-		var reader = new ByteArrayReader(span);
 		var signature = reader.ReadByte();
 		if (signature != Signature && (!serverCapabilities.SupportsDeprecateEof || signature != EofPayload.Signature))
 			throw new FormatException($"Expected to read 0x00 or 0xFE but got 0x{signature:X2}");
@@ -61,6 +60,13 @@ internal sealed class OkPayload
 		var lastInsertId = reader.ReadLengthEncodedInteger();
 		var serverStatus = (ServerStatus) reader.ReadUInt16();
 		var warningCount = (int) reader.ReadUInt16();
+		return (affectedRowCount, lastInsertId, serverStatus, warningCount);
+	}
+
+	private static OkPayload? Read(ReadOnlySpan<byte> span, IServerCapabilities serverCapabilities, bool createPayload)
+	{
+		var reader = new ByteArrayReader(span);
+		var (affectedRowCount, lastInsertId, serverStatus, warningCount) = ReadHeader(ref reader, serverCapabilities);
 		string? newSchema = null;
 		CharacterSet clientCharacterSet = default;
 		CharacterSet connectionCharacterSet = default;

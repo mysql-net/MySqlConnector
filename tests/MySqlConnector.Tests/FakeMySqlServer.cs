@@ -69,6 +69,15 @@ public sealed class FakeMySqlServer
 
 	public string ServerVersion { get; set; } = "5.7.10-test";
 
+	// Opt in to the MariaDB handshake and prepared insert responses.
+	internal int? BulkMaxAllowedPacket { get; set; }
+	internal bool BulkNegotiated { get; set; }
+	internal string PreparedSql { get; set; }
+	internal System.Collections.Concurrent.ConcurrentQueue<byte[]> BulkPackets { get; } = new();
+	internal int FailBulkPacket { get; set; }
+	internal int WarnBulkPacket { get; set; }
+	internal TaskCompletionSource<bool> WaitForBulkCancellation { get; set; }
+
 	public bool SuppressAuthPluginNameTerminatingNull { get; set; }
 	public bool SendIncompletePostHandshakeResponse { get; set; }
 	public TimeSpan? ConnectDelay { get; set; }

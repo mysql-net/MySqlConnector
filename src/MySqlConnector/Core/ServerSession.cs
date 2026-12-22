@@ -61,6 +61,8 @@ internal sealed partial class ServerSession : IServerCapabilities
 	public WeakReference<MySqlConnection>? OwningConnection { get; set; }
 	public bool SupportsDeprecateEof { get; private set; }
 	public bool SupportsCachedPreparedMetadata { get; private set; }
+	public bool SupportsBulkOperations { get; private set; }
+	public int? BulkMaxAllowedPacket { get; set; }
 	public bool SupportsQueryAttributes { get; private set; }
 	public bool SupportsSessionTrack { get; private set; }
 	public bool ProcAccessDenied { get; set; }
@@ -488,6 +490,7 @@ internal sealed partial class ServerSession : IServerCapabilities
 			m_supportsConnectionAttributes = (initialHandshake.ProtocolCapabilities & ProtocolCapabilities.ConnectionAttributes) != 0;
 			SupportsDeprecateEof = (initialHandshake.ProtocolCapabilities & ProtocolCapabilities.DeprecateEof) != 0;
 			SupportsCachedPreparedMetadata = (initialHandshake.ProtocolCapabilities & ProtocolCapabilities.MariaDbCacheMetadata) != 0;
+			SupportsBulkOperations = (initialHandshake.ProtocolCapabilities & ProtocolCapabilities.MariaDbStatementBulkOperations) != 0;
 			SupportsQueryAttributes = (initialHandshake.ProtocolCapabilities & ProtocolCapabilities.QueryAttributes) != 0;
 			SupportsSessionTrack = (initialHandshake.ProtocolCapabilities & ProtocolCapabilities.SessionTrack) != 0;
 			var serverSupportsSsl = (initialHandshake.ProtocolCapabilities & ProtocolCapabilities.Ssl) != 0;
@@ -1235,6 +1238,16 @@ internal sealed partial class ServerSession : IServerCapabilities
 		}
 	}
 
+	// A complete, single-packet command with sequence number zero and space reserved for its header.
+	public ValueTask SendPacketAsync(ReadOnlyMemory<byte> packet, IOBehavior ioBehavior)
+	{
+		if (m_compressionMethod != CompressionMethod.None)
+			return SendAsync(new PayloadData(packet[4..]), ioBehavior, CancellationToken.None);
+
+		m_payloadHandler!.SetNextSequenceNumber(1);
+		return SendRawAsync(packet, ioBehavior, CancellationToken.None);
+	}
+
 	// Sends raw bytes over the wire without formatting them into a payload. The caller is expected to set the packet header(s) correctly.
 	public async ValueTask SendRawAsync(ReadOnlyMemory<byte> data, IOBehavior ioBehavior, CancellationToken cancellationToken)
 	{
@@ -1246,7 +1259,6 @@ internal sealed partial class ServerSession : IServerCapabilities
 
 		try
 		{
-			// send both packets at once
 			await m_payloadHandler!.ByteHandler.WriteBytesAsync(data, ioBehavior).ConfigureAwait(false);
 		}
 		catch (Exception ex)
@@ -2169,8 +2181,10 @@ internal sealed partial class ServerSession : IServerCapabilities
 		return exception;
 	}
 
-	private void ClearPreparedStatements()
+	public void ClearPreparedStatements()
 	{
+		// Reset and change-user also refresh the session's read-only max_allowed_packet.
+		BulkMaxAllowedPacket = null;
 		if (m_preparedStatements is not null)
 		{
 			foreach (var pair in m_preparedStatements)

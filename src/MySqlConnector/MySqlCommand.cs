@@ -158,7 +158,7 @@ public sealed class MySqlCommand : DbCommand, IMySqlCommand, ICancellableCommand
 	internal bool AllowUserVariables { get; set; }
 	internal bool NoActivity { get; set; }
 
-	private Task PrepareAsync(IOBehavior ioBehavior, CancellationToken cancellationToken)
+	internal Task PrepareAsync(IOBehavior ioBehavior, CancellationToken cancellationToken)
 	{
 		if (!NeedsPrepare(out var exception))
 			return exception is null ? Task.CompletedTask : Task.FromException(exception);
@@ -301,8 +301,7 @@ public sealed class MySqlCommand : DbCommand, IMySqlCommand, ICancellableCommand
 
 	internal async ValueTask<int> ExecuteNonQueryAsync(IOBehavior ioBehavior, CancellationToken cancellationToken)
 	{
-		Volatile.Write(ref m_commandTimedOut, false);
-		this.ResetCommandTimeout();
+		BeginCommandTimeout();
 		using var registration = ((ICancellableCommand) this).RegisterCancel(cancellationToken);
 		using var reader = await ExecuteReaderNoResetTimeoutAsync(CommandBehavior.Default, ioBehavior, cancellationToken).ConfigureAwait(false);
 		do
@@ -319,8 +318,7 @@ public sealed class MySqlCommand : DbCommand, IMySqlCommand, ICancellableCommand
 
 	internal async ValueTask<object?> ExecuteScalarAsync(IOBehavior ioBehavior, CancellationToken cancellationToken)
 	{
-		Volatile.Write(ref m_commandTimedOut, false);
-		this.ResetCommandTimeout();
+		BeginCommandTimeout();
 		using var registration = ((ICancellableCommand) this).RegisterCancel(cancellationToken);
 		var hasSetResult = false;
 		object? result = null;
@@ -349,8 +347,7 @@ public sealed class MySqlCommand : DbCommand, IMySqlCommand, ICancellableCommand
 
 	internal async ValueTask<MySqlDataReader> ExecuteReaderAsync(CommandBehavior behavior, IOBehavior ioBehavior, CancellationToken cancellationToken)
 	{
-		Volatile.Write(ref m_commandTimedOut, false);
-		this.ResetCommandTimeout();
+		BeginCommandTimeout();
 		using var registration = ((ICancellableCommand) this).RegisterCancel(cancellationToken);
 		return await ExecuteReaderNoResetTimeoutAsync(behavior, ioBehavior, cancellationToken).ConfigureAwait(false);
 	}
@@ -447,7 +444,13 @@ public sealed class MySqlCommand : DbCommand, IMySqlCommand, ICancellableCommand
 		}
 	}
 
-	private bool IsValid([NotNullWhen(false)] out Exception? exception)
+	internal void BeginCommandTimeout()
+	{
+		Volatile.Write(ref m_commandTimedOut, false);
+		this.ResetCommandTimeout();
+	}
+
+	internal bool IsValid([NotNullWhen(false)] out Exception? exception)
 	{
 		exception = null;
 		if (m_isDisposed)
