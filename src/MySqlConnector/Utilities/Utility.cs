@@ -552,7 +552,14 @@ internal static class Utility
 #else
 	public static int Read(this Stream stream, Memory<byte> buffer) => stream.Read(buffer.Span);
 
-	public static void Write(this Stream stream, ReadOnlyMemory<byte> data) => stream.Write(data.Span);
+	public static void Write(this Stream stream, ReadOnlyMemory<byte> data)
+	{
+		// A pipe opened for overlapped I/O copies span writes into a rented array. Pass the original packet instead.
+		if (stream is System.IO.Pipes.NamedPipeClientStream && MemoryMarshal.TryGetArray(data, out var segment))
+			stream.Write(segment.Array!, segment.Offset, segment.Count);
+		else
+			stream.Write(data.Span);
+	}
 #endif
 
 #if !NETCOREAPP2_0_OR_GREATER && !NETSTANDARD2_1_OR_GREATER
