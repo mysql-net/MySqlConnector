@@ -29,6 +29,7 @@ internal static class HandshakeResponse41Payload
 			(serverCapabilities & ProtocolCapabilities.DeprecateEof) |
 			(compressionMethod == CompressionMethod.Zstandard ? ProtocolCapabilities.ZstandardCompressionAlgorithm : 0) |
 			(serverCapabilities & ProtocolCapabilities.QueryAttributes) |
+			(serverCapabilities & ProtocolCapabilities.MariaDbStatementBulkOperations) |
 			(serverCapabilities & ProtocolCapabilities.MariaDbCacheMetadata) |
 			additionalCapabilities;
 

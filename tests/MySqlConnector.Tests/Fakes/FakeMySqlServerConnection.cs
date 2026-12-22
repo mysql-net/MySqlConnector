@@ -26,6 +26,9 @@ internal sealed class FakeMySqlServerConnection
 	public FakeMySqlServer Server { get; }
 	public int ConnectionId { get; }
 
+	// The payload of the command that is being handled.
+	public byte[] Command { get; private set; } = [];
+
 	public void CancelQuery() => m_queryCancelled.TrySetResult(true);
 
 	// Waits for another connection to cancel this connection's query; returns false if that doesn't happen within 'delay' milliseconds.
@@ -88,14 +91,15 @@ internal sealed class FakeMySqlServerConnection
 	// Closes the connection when the current handler returns.
 	public void Disconnect() => m_isDisconnecting = true;
 
-	public byte[] CreateInitialHandshake(bool nullTerminateAuthPluginName = true) =>
+	// A server that has MariaDB capabilities doesn't set LongPassword, and sends them at the end of the reserved bytes.
+	public byte[] CreateInitialHandshake(bool nullTerminateAuthPluginName = true, uint mariaDbCapabilities = 0) =>
 		ServerPayload.Create(writer =>
 		{
 			var random = new Random(1);
 			var authData = new byte[20];
 			random.NextBytes(authData);
 			var capabilities =
-				ProtocolCapabilities.LongPassword |
+				(mariaDbCapabilities == 0 ? ProtocolCapabilities.LongPassword : ProtocolCapabilities.None) |
 				ProtocolCapabilities.FoundRows |
 				ProtocolCapabilities.LongFlag |
 				ProtocolCapabilities.IgnoreSpace |
@@ -119,7 +123,8 @@ internal sealed class FakeMySqlServerConnection
 			writer.Write((ushort) 0); // status flags
 			writer.Write((ushort) ((uint) capabilities >> 16));
 			writer.Write((byte) authData.Length);
-			writer.Write(new byte[10].AsSpan()); // reserved
+			writer.Write(new byte[6].AsSpan()); // reserved
+			writer.Write(mariaDbCapabilities);
 			writer.Write(authData.AsSpan(8));
 			if (authData.Length - 8 < 13)
 				writer.Write(new byte[13 - (authData.Length - 8)].AsSpan()); // have to write at least 13 bytes
@@ -164,6 +169,7 @@ internal sealed class FakeMySqlServerConnection
 				m_sequenceNumber = 1;
 
 				// record the command (with its text, for COM_QUERY and COM_INIT_DB)
+				Command = bytes;
 				var commandKind = (CommandKind) bytes[0];
 				var receivedCommand = commandKind is CommandKind.Query or CommandKind.InitDatabase
 					? $"{commandKind} {Encoding.UTF8.GetString(bytes, 1, bytes.Length - 1)}"
