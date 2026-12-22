@@ -12,4 +12,5 @@ internal enum CommandKind
 	StatementSendLongData = 24,
 	StatementClose = 25,
 	ResetConnection = 31,
+	StatementBulkExecute = 0xFA,
 }

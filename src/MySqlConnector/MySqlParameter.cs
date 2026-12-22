@@ -940,7 +940,10 @@ public sealed class MySqlParameter : DbParameter, IDbDataParameter, ICloneable
 	}
 #endif
 
-	private static void WriteDateTime(ByteBufferWriter writer, DateTime dateTime)
+	private static void WriteDateTime(ByteBufferWriter writer, DateTime dateTime) =>
+		writer.Advance(WriteDateTime(writer.GetSpan(12), dateTime));
+
+	internal static int WriteDateTime(Span<byte> destination, DateTime dateTime)
 	{
 		byte length;
 		var microseconds = (int) (dateTime.Ticks % 10_000_000) / 10;
@@ -950,43 +953,44 @@ public sealed class MySqlParameter : DbParameter, IDbDataParameter, ICloneable
 			length = 7;
 		else
 			length = 4;
-		writer.Write(length);
-		writer.Write((ushort) dateTime.Year);
-		writer.Write((byte) dateTime.Month);
-		writer.Write((byte) dateTime.Day);
+		destination[0] = length;
+		BinaryPrimitives.WriteUInt16LittleEndian(destination[1..], (ushort) dateTime.Year);
+		destination[3] = (byte) dateTime.Month;
+		destination[4] = (byte) dateTime.Day;
 		if (length > 4)
 		{
-			writer.Write((byte) dateTime.Hour);
-			writer.Write((byte) dateTime.Minute);
-			writer.Write((byte) dateTime.Second);
+			destination[5] = (byte) dateTime.Hour;
+			destination[6] = (byte) dateTime.Minute;
+			destination[7] = (byte) dateTime.Second;
 			if (length > 7)
-			{
-				writer.Write(microseconds);
-			}
+				BinaryPrimitives.WriteInt32LittleEndian(destination[8..], microseconds);
 		}
+		return 1 + length;
 	}
 
-	private static void WriteTime(ByteBufferWriter writer, TimeSpan timeSpan)
+	private static void WriteTime(ByteBufferWriter writer, TimeSpan timeSpan) =>
+		writer.Advance(WriteTime(writer.GetSpan(13), timeSpan));
+
+	internal static int WriteTime(Span<byte> destination, TimeSpan timeSpan)
 	{
 		var ticks = timeSpan.Ticks;
 		if (ticks == 0)
 		{
-			writer.Write((byte) 0);
+			destination[0] = 0;
+			return 1;
 		}
-		else
-		{
-			if (ticks < 0)
-				timeSpan = TimeSpan.FromTicks(-ticks);
-			var microseconds = (int) (timeSpan.Ticks % 10_000_000) / 10;
-			writer.Write((byte) (microseconds == 0 ? 8 : 12));
-			writer.Write((byte) (ticks < 0 ? 1 : 0));
-			writer.Write(timeSpan.Days);
-			writer.Write((byte) timeSpan.Hours);
-			writer.Write((byte) timeSpan.Minutes);
-			writer.Write((byte) timeSpan.Seconds);
-			if (microseconds != 0)
-				writer.Write(microseconds);
-		}
+		if (ticks < 0)
+			timeSpan = TimeSpan.FromTicks(-ticks);
+		var microseconds = (int) (timeSpan.Ticks % 10_000_000) / 10;
+		destination[0] = (byte) (microseconds == 0 ? 8 : 12);
+		destination[1] = (byte) (ticks < 0 ? 1 : 0);
+		BinaryPrimitives.WriteInt32LittleEndian(destination[2..], timeSpan.Days);
+		destination[6] = (byte) timeSpan.Hours;
+		destination[7] = (byte) timeSpan.Minutes;
+		destination[8] = (byte) timeSpan.Seconds;
+		if (microseconds != 0)
+			BinaryPrimitives.WriteInt32LittleEndian(destination[9..], microseconds);
+		return 1 + destination[0];
 	}
 
 	internal static ReadOnlySpan<byte> ConvertFloatsToBytes(ReadOnlySpan<float> floats)

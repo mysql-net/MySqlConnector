@@ -33,7 +33,9 @@ internal sealed class FakeMySqlServerConnection
 					await Task.Delay(connectDelay);
 
 				await SendAsync(stream, 0, WriteInitialHandshake);
-				await ReadPayloadAsync(stream, token); // handshake response
+				var response = await ReadPayloadAsync(stream, token);
+				if (m_server.BulkMaxAllowedPacket.HasValue)
+					m_server.BulkNegotiated = (response[28] & 4) != 0;
 
 				if (m_server.ServerCertificate is { } serverCertificate)
 				{
@@ -112,10 +114,49 @@ internal sealed class FakeMySqlServerConnection
 							await SendAsync(stream, 1, WriteOk);
 							break;
 
+						case CommandKind.StatementPrepare when m_server.BulkNegotiated:
+							m_server.PreparedSql = Encoding.UTF8.GetString(bytes, 1, bytes.Length - 1);
+							var count = m_server.PreparedSql.Count(c => c == '?');
+							await SendAsync(stream, 1, x =>
+							{
+								x.Write((byte) 0);
+								x.Write(0x12345678);
+								x.Write((ushort) 0);
+								x.Write((ushort) count);
+								x.Write(new byte[3]);
+							});
+							for (var i = 0; i < count; i++)
+								await SendAsync(stream, i + 2, x => x.Write(new byte[] { 3, 0x64, 0x65, 0x66, 0, 0, 0, 1, 0x3F, 0, 0x0C, 0x3F, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0 }));
+							await SendAsync(stream, count + 2, x => x.Write(new byte[] { 0xFE, 0, 0, 2, 0 }));
+							break;
+
+						case CommandKind.StatementBulkExecute when m_server.BulkNegotiated:
+							m_server.BulkPackets.Enqueue(bytes);
+							if (m_server.WaitForBulkCancellation is { } pending && pending.TrySetResult(true))
+							{
+								if (await WaitForQueryCanceledAsync(10000, token))
+									await SendAsync(stream, 1, x => WriteError(x, "Interrupted", MySqlErrorCode.QueryInterrupted));
+								else
+									await SendAsync(stream, 1, WriteOk);
+							}
+							else if (m_server.FailBulkPacket == m_server.BulkPackets.Count)
+							{
+								await SendAsync(stream, 1, x => WriteError(x, "Bulk insert failed", MySqlErrorCode.DuplicateKeyEntry));
+							}
+							else if (m_server.WarnBulkPacket == m_server.BulkPackets.Count)
+							{
+								await SendAsync(stream, 1, x => x.Write(new byte[] { 0, 1, 0, 2, 0, 1, 0 }));
+							}
+							else
+							{
+								await SendAsync(stream, 1, x => x.Write(new byte[] { 0, 0xFC, 0x01, 0x02, 0, 2, 0, 0, 0 }));
+							}
+							break;
+
 						case CommandKind.Query:
 							var query = Encoding.UTF8.GetString(bytes, 1, bytes.Length - 1);
 							Match match;
-							if (query == "SET NAMES utf8mb4;")
+							if (query == "SET NAMES utf8mb4;" || (query == "SHOW WARNINGS;" && m_server.WarnBulkPacket > 0))
 							{
 								await SendAsync(stream, 1, WriteOk);
 							}
@@ -130,6 +171,19 @@ internal sealed class FakeMySqlServerConnection
 							else if (query.Equals("commit", StringComparison.OrdinalIgnoreCase) || query.Equals("rollback", StringComparison.OrdinalIgnoreCase))
 							{
 								await SendAsync(stream, 1, WriteOk);
+							}
+							else if (query == "SELECT @@max_allowed_packet" && m_server.BulkMaxAllowedPacket is int packetSize)
+							{
+								var digits = Encoding.ASCII.GetBytes(packetSize.ToString(System.Globalization.CultureInfo.InvariantCulture));
+								await SendAsync(stream, 1, x => x.Write((byte) 1));
+								await SendAsync(stream, 2, x => x.Write(new byte[] { 3, 0x64, 0x65, 0x66, 0, 0, 0, 1, 0x5F, 0, 0x0c, 0x3f, 0, 10, 0, 0, 0, 3, 0x81, 0, 0, 0, 0 }));
+								await SendAsync(stream, 3, x => x.Write(new byte[] { 0xFE, 0, 0, 2, 0 }));
+								await SendAsync(stream, 4, x =>
+								{
+									x.Write((byte) digits.Length);
+									x.Write(digits);
+								});
+								await SendAsync(stream, 5, x => x.Write(new byte[] { 0xFE, 0, 0, 2, 0 }));
 							}
 							else if ((match = Regex.Match(query, @"^SELECT ([0-9])(;|$)")).Success)
 							{
@@ -381,7 +435,7 @@ internal sealed class FakeMySqlServerConnection
 		var authData = new byte[20];
 		random.NextBytes(authData);
 		var capabilities =
-			ProtocolCapabilities.LongPassword |
+			(m_server.BulkMaxAllowedPacket.HasValue ? ProtocolCapabilities.None : ProtocolCapabilities.LongPassword) |
 			ProtocolCapabilities.FoundRows |
 			ProtocolCapabilities.LongFlag |
 			ProtocolCapabilities.IgnoreSpace |
@@ -405,7 +459,8 @@ internal sealed class FakeMySqlServerConnection
 		writer.Write((ushort) 0); // status flags
 		writer.Write((ushort) ((uint) capabilities >> 16));
 		writer.Write((byte) authData.Length);
-		writer.Write(new byte[10]); // reserved
+		writer.Write(new byte[6]);
+		writer.Write(m_server.BulkMaxAllowedPacket.HasValue ? 4 : 0); // high capability bits
 		writer.Write(authData, 8, authData.Length - 8);
 		if (authData.Length - 8 < 13)
 			writer.Write(new byte[13 - (authData.Length - 8)]); // have to write at least 13 bytes
