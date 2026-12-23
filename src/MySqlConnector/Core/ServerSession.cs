@@ -93,6 +93,15 @@ internal sealed partial class ServerSession : IServerCapabilities
 		}
 	}
 
+	public bool IsFailed
+	{
+		get
+		{
+			lock (m_lock)
+				return m_state == State.Failed;
+		}
+	}
+
 	public bool TryStartCancel(ICancellableCommand command)
 	{
 		lock (m_lock)

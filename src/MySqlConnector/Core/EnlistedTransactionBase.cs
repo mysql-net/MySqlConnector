@@ -16,6 +16,9 @@ internal abstract class EnlistedTransactionBase(Transaction transaction, MySqlCo
 
 	public Transaction Transaction { get; private set; } = transaction;
 
+	// Whether the server rolls back the transaction when the session is closed
+	protected virtual bool IsRolledBackOnDisconnect => true;
+
 	public void Start()
 	{
 		OnStart();
@@ -54,6 +57,12 @@ internal abstract class EnlistedTransactionBase(Transaction transaction, MySqlCo
 		try
 		{
 			OnRollback(enlistment);
+		}
+		catch (Exception) when (IsRolledBackOnDisconnect && Connection.IsSessionFailed)
+		{
+			// The session can't be used to send ROLLBACK; the server rolls back the transaction when the session is closed.
+			// System.Transactions may call this method on a timer thread (when a TransactionScope times out), where an
+			// unhandled exception would end the process.
 		}
 		finally
 		{

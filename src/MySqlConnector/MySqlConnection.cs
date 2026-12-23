@@ -922,6 +922,8 @@ public sealed class MySqlConnection : DbConnection, ICloneable
 
 	internal void SetSessionFailed(Exception exception) => m_session!.SetFailed(exception);
 
+	internal bool IsSessionFailed => m_session is { IsFailed: true };
+
 	internal void Cancel(ICancellableCommand command, int commandId, bool isCancel)
 	{
 		// NOTE: read and cache m_session in a local variable because it can be set to null by CloseAsync on another thread

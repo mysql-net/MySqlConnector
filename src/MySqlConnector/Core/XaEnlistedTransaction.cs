@@ -5,6 +5,9 @@ namespace MySqlConnector.Core;
 
 internal sealed class XaEnlistedTransaction(Transaction transaction, MySqlConnection connection) : EnlistedTransactionBase(transaction, connection)
 {
+	// a prepared XA transaction outlives its session
+	protected override bool IsRolledBackOnDisconnect => !IsPrepared;
+
 	protected override void OnStart()
 	{
 		// generate an "xid" with "gtrid" (Global TRansaction ID) from the .NET Transaction and "bqual" (Branch QUALifier)

@@ -131,6 +131,10 @@ internal sealed class FakeMySqlServerConnection
 							{
 								await SendAsync(stream, 1, WriteOk);
 							}
+							else if (Regex.IsMatch(query, @"^XA (START|END|PREPARE|COMMIT|ROLLBACK) '", RegexOptions.IgnoreCase))
+							{
+								await SendAsync(stream, 1, WriteOk);
+							}
 							else if ((match = Regex.Match(query, @"^SELECT ([0-9])(;|$)")).Success)
 							{
 								var number = match.Groups[1].Value;
