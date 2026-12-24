@@ -1,4 +1,5 @@
 using System.Transactions;
+using MySqlConnector.Logging;
 using IsolationLevel = System.Transactions.IsolationLevel;
 
 namespace MySqlConnector.Core;
@@ -55,6 +56,11 @@ internal abstract class EnlistedTransactionBase(Transaction transaction, MySqlCo
 		{
 			OnRollback(enlistment);
 		}
+		catch (Exception ex)
+		{
+			m_session.SetFailed(ex);
+			Log.RollingBackEnlistedTransactionFailed(Connection.LoggingConfiguration.TransactionLogger, ex, m_session.Id, ex.Message);
+		}
 		finally
 		{
 			enlistment.Done();
@@ -89,4 +95,7 @@ internal abstract class EnlistedTransactionBase(Transaction transaction, MySqlCo
 	protected abstract void OnPrepare(PreparingEnlistment enlistment);
 	protected abstract void OnCommit(Enlistment enlistment);
 	protected abstract void OnRollback(Enlistment enlistment);
+
+	// The session that was enrolled in the transaction; unlike Connection, this never changes
+	private readonly ServerSession m_session = connection.Session;
 }

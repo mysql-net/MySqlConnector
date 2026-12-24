@@ -377,6 +377,9 @@ internal static partial class Log
 	[LoggerMessage(EventIds.RolledBackTransaction, LogLevel.Debug, "Session {SessionId} rolled back transaction")]
 	public static partial void RolledBackTransaction(ILogger logger, string sessionId);
 
+	[LoggerMessage(EventIds.RollingBackEnlistedTransactionFailed, LogLevel.Error, "Session {SessionId} failed to roll back enlisted transaction: {ExceptionMessage}")]
+	public static partial void RollingBackEnlistedTransactionFailed(ILogger logger, Exception exception, string sessionId, string exceptionMessage);
+
 	[LoggerMessage(EventIds.WaitingForAvailableSession, LogLevel.Trace, "Pool {PoolId} waiting for an available session")]
 	public static partial void WaitingForAvailableSession(ILogger logger, int poolId);
 

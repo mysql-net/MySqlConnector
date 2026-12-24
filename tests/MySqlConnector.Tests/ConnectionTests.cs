@@ -1,3 +1,5 @@
+using System.Transactions;
+
 namespace MySqlConnector.Tests;
 
 public class ConnectionTests : IDisposable
@@ -602,6 +604,77 @@ public class ConnectionTests : IDisposable
 		barrier.SignalAndWait(TestContext.Current.CancellationToken);
 
 		await Task.WhenAll(tasks);
+	}
+
+	// In these tests, IEnlistmentNotification.Rollback is called on the thread that ends the transaction, so an exception that escapes it fails
+	// the test. (When a transaction times out, it's called on a timer thread and the exception would end the process.)
+	[Theory]
+	[InlineData(false, true)]
+	[InlineData(false, false)]
+	[InlineData(true, true)]
+	[InlineData(true, false)]
+	public void RollBackEnlistedTransactionAfterConnectionIsLost(bool useXaTransactions, bool isLossDetected)
+	{
+		m_csb.UseXaTransactions = useXaTransactions;
+		using var connection = new MySqlConnection(m_csb.ConnectionString);
+		connection.Open();
+		using var transaction = new CommittableTransaction();
+		connection.EnlistTransaction(transaction);
+
+		m_server.Reset();
+		if (isLossDetected)
+			Assert.False(connection.Ping());
+		Assert.Equal(isLossDetected ? ConnectionState.Broken : ConnectionState.Open, connection.State);
+
+		transaction.Rollback();
+	}
+
+	[Theory]
+	[InlineData(false, "Query rollback;")]
+	[InlineData(true, "Query XA ROLLBACK ")]
+	public void SessionIsNotReusedWhenServerRejectsEnlistedTransactionRollback(bool useXaTransactions, string rollbackCommand)
+	{
+		m_csb.UseXaTransactions = useXaTransactions;
+		using var transaction = new CommittableTransaction();
+		using var connection = new MySqlConnection(m_csb.ConnectionString);
+		connection.Open();
+		connection.EnlistTransaction(transaction);
+		var serverThread = connection.ServerThread;
+
+		// the session stays open, without a client using it, until the transaction ends
+		connection.Close();
+
+		// FakeMySqlServer responds to this command with an error
+		transaction.Rollback();
+		Assert.Contains(m_server.ReceivedCommands, x => x.StartsWith(rollbackCommand, StringComparison.Ordinal));
+
+		connection.Open();
+		Assert.NotEqual(serverThread, connection.ServerThread);
+	}
+
+	[Fact]
+	public void CommitIsAbortedWhenServerRejectsRollbackOfPreparedXaTransaction()
+	{
+		m_csb.UseXaTransactions = true;
+		using var connection = new MySqlConnection(m_csb.ConnectionString);
+		connection.Open();
+		using var transaction = new CommittableTransaction();
+		connection.EnlistTransaction(transaction);
+		transaction.EnlistVolatile(new UnpreparableEnlistment(), EnlistmentOptions.None);
+
+		// FakeMySqlServer responds to XA ROLLBACK with an error
+		Assert.Throws<TransactionAbortedException>(transaction.Commit);
+		Assert.Equal(["XA START", "XA END", "XA PREPARE", "XA ROLLBACK"],
+			m_server.ReceivedCommands.Where(x => x.StartsWith("Query XA ", StringComparison.Ordinal)).Select(x => x.Substring(6, x.IndexOf('\'') - 7)));
+	}
+
+	// Votes to roll back after the enlistments before it have prepared.
+	private sealed class UnpreparableEnlistment : IEnlistmentNotification
+	{
+		public void Prepare(PreparingEnlistment preparingEnlistment) => preparingEnlistment.ForceRollback();
+		public void Commit(Enlistment enlistment) => enlistment.Done();
+		public void Rollback(Enlistment enlistment) => enlistment.Done();
+		public void InDoubt(Enlistment enlistment) => enlistment.Done();
 	}
 
 	private static async Task WaitForConditionAsync<T>(T expected, Func<T> getValue)

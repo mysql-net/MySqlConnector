@@ -942,6 +942,47 @@ insert into transaction_scope_test(value) values('one'),('two'),('three');");
 		Assert.True(rollbacked, $"First branch transaction '{xid}1' not rolled back");
 	}
 
+	[Theory]
+	[MemberData(nameof(ConnectionStrings))]
+	public async Task RollBackWhileCommandIsRunning(string connectionString)
+	{
+		m_database.Connection.Execute(@"drop table if exists transaction_scope_test;
+			create table transaction_scope_test(value integer not null);");
+
+		using (var conn = new MySqlConnection(AppConfig.ConnectionString + ";" + connectionString))
+		using (var transaction = new CommittableTransaction())
+		{
+			conn.Open();
+			conn.EnlistTransaction(transaction);
+			conn.Execute("insert into transaction_scope_test(value) values(1), (2);");
+
+			Task commandTask;
+			using (var lockConnection = new MySqlConnection(AppConfig.ConnectionString + ";Pooling=False"))
+			{
+				lockConnection.Open();
+				lockConnection.Execute("do get_lock('transaction_scope_test', 0);");
+
+				// this command runs until 'lockConnection' is closed
+				commandTask = conn.ExecuteScalarAsync("select get_lock('transaction_scope_test', 30);");
+
+				// don't query INFORMATION_SCHEMA.PROCESSLIST, which can fail while other tests are running: https://bugs.mysql.com/bug.php?id=121434
+				while (!lockConnection.GetSchema("ProcessList").Rows.Cast<DataRow>().Any(x => (long) x["ID"] == conn.ServerThread && x["STATE"] as string == "User lock"))
+				{
+					Assert.False(commandTask.IsCompleted);
+					await Task.Delay(10, TestContext.Current.CancellationToken);
+				}
+
+				// unlike a timeout, this calls IEnlistmentNotification.Rollback on this thread, so an escaping exception fails the test instead of ending the process
+				transaction.Rollback();
+			}
+
+			await Assert.ThrowsAnyAsync<Exception>(() => commandTask);
+		}
+
+		// this locking read waits until the server has rolled back the transaction
+		Assert.Empty(m_database.Connection.Query<int>("select value from transaction_scope_test for update;"));
+	}
+
 	[Fact]
 	public void ConnectionOpenedCallbackAutoEnlistInTransaction()
 	{

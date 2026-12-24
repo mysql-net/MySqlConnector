@@ -149,6 +149,7 @@ internal static class EventIds
 	public const int CommittedTransaction = 2703;
 	public const int RollingBackTransaction = 2704;
 	public const int RolledBackTransaction = 2705;
+	public const int RollingBackEnlistedTransactionFailed = 2706;
 
 	// Connection pool events, 3000-3099
 	public const int WaitingForAvailableSession = 3000;
