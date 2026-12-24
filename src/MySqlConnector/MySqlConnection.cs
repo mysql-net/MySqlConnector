@@ -999,9 +999,10 @@ public sealed class MySqlConnection : DbConnection, ICloneable
 			Log.IgnoringCancellationForClosedConnection(m_logger, ex, session.Id);
 			session.AbortCancel(command);
 		}
-		catch (MySqlException ex)
+		catch (Exception ex)
 		{
-			// cancelling the query failed; setting the state back to 'Querying' will allow another call to 'Cancel' to try again
+			// cancelling the query failed (this includes any exception from parsing a malformed response on the new connection, which must not be
+			// thrown from a timer callback); setting the state back to 'Querying' will allow another call to 'Cancel' to try again
 			Log.CancelingCommandFailed(m_logger, ex, session.Id, command.CommandId);
 			session.AbortCancel(command);
 		}

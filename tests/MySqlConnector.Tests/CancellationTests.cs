@@ -486,6 +486,24 @@ public class CancellationTests : IDisposable
 		}
 	}
 
+	public class CancelWhenServerSendsInvalidHandshake : CancellationTests
+	{
+		[Fact]
+		public async Task Execute()
+		{
+			// the connection that's opened to cancel the query can't parse the server's handshake; that exception isn't thrown from Cancel() or
+			// from the command timeout timer (where it would be unhandled), so the connection is closed when CancellationTimeout expires
+			using var connection = OpenConnection();
+			m_server.SendInvalidInitialHandshake = true;
+			using var command = new MySqlCommand("SELECT 0, 10000, 1, 0;", connection) { CommandTimeout = 1 };
+			var task = CancelAfterAsync(command, 500);
+			var ex = Assert.Throws<MySqlException>(() => command.ExecuteScalar());
+			Assert.Equal(MySqlErrorCode.CommandTimeoutExpired, ex.ErrorCode);
+			await task;
+			Assert.Equal(ConnectionState.Broken, connection.State);
+		}
+	}
+
 	public static IEnumerable<object[]> GetSyncMethodSteps() => GetMethodSteps(s_executeMethods.Length);
 
 	public static IEnumerable<object[]> GetAsyncMethodSteps() => GetMethodSteps(s_executeAsyncMethods.Length);

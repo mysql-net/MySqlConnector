@@ -32,6 +32,12 @@ internal sealed class FakeMySqlServerConnection
 				if (m_server.ConnectDelay is { } connectDelay)
 					await Task.Delay(connectDelay);
 
+				if (m_server.SendInvalidInitialHandshake)
+				{
+					await SendAsync(stream, 0, x => x.Write((byte) 9)); // unsupported protocol version
+					return;
+				}
+
 				await SendAsync(stream, 0, WriteInitialHandshake);
 				await ReadPayloadAsync(stream, token); // handshake response
 

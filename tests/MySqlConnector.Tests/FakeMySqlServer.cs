@@ -72,6 +72,9 @@ public sealed class FakeMySqlServer
 
 	public bool SuppressAuthPluginNameTerminatingNull { get; set; }
 	public bool SendIncompletePostHandshakeResponse { get; set; }
+
+	// When true, new connections are sent an initial handshake that the client can't parse.
+	public bool SendInvalidInitialHandshake { get; set; }
 	public TimeSpan? ConnectDelay { get; set; }
 	public TimeSpan? ResetDelay { get; set; }
 
