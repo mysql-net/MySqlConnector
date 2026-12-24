@@ -133,6 +133,11 @@ These are the options that need to be used in order to configure a connection to
         <li><b>VerifyCA</b> - Always use SSL. Validates the CA but tolerates hostname mismatch.</li>
         <li><b>VerifyFull</b> - Always use SSL. Validates CA and hostname.</li>
       </ul>
+      <p>If <code>SslCa</code> is not set, <code>VerifyCA</code> and <code>VerifyFull</code> also support MariaDB’s
+        <a href="https://mariadb.org/mission-impossible-zero-configuration-ssl/">zero-configuration TLS</a> (MariaDB 11.4 and later):
+        a server certificate that isn’t trusted by the operating system is verified after authentication, using the account’s (non-empty) password.
+        In this mode, the client’s authentication response is sent before the server’s certificate has been verified.
+        Set <code>SslCa</code> to require the certificate to be verified during the TLS handshake.</p>
     </td>
   </tr>
   <tr id="CertificateFile">
@@ -173,6 +178,8 @@ These are the options that need to be used in order to configure a connection to
     <td></td>
     <td>
       <p>The path to a CA certificate file in a PEM Encoded (.pem) format. This should be used with <code>SslMode=VerifyCA</code> or <code>SslMode=VerifyFull</code> to enable verification of a CA certificate that is not trusted by the operating system’s certificate store.</p>
+      <p>When this option is set, the connection fails during the TLS handshake unless the server’s certificate was issued by one of these CAs
+        (or by a CA that is trusted by the operating system); zero-configuration TLS is not used.</p>
       <p>To provide a custom callback to validate the remote certificate, leave this option empty and set <code>SslMode</code> to <code>Required</code> (or <code>Preferred</code>), then set <a href="/api/mysqlconnector/mysqlconnection/remotecertificatevalidationcallback/"><code>MySqlConnection.RemoteCertificateValidationCallback</code></a> before calling <a href="/api/mysqlconnector/mysqlconnection/open/"><code>MySqlConnection.Open</code></a>. The property should be set to a delegate that will validate the remote certificate, as per <a href="https://docs.microsoft.com/en-us/dotnet/api/system.net.security.remotecertificatevalidationcallback" title="RemoteCertificateValidationCallback Delegate (MSDN)">the documentation</a>.</p>
     </td>
   </tr>

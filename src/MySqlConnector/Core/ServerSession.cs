@@ -522,13 +522,20 @@ internal sealed partial class ServerSession : IServerCapabilities
 					throw new MySqlException(MySqlErrorCode.UnableToConnectToHost, "Server does not support SSL");
 				}
 
-				await InitSslAsync(initialHandshake.ProtocolCapabilities, cs, connection, cs.TlsVersions, ioBehavior, cancellationToken).ConfigureAwait(false);
+				await InitSslAsync(initialHandshake.ProtocolCapabilities, cs, connection, cs.TlsVersions, currentAuthenticationMethod == "mysql_native_password", ioBehavior, cancellationToken).ConfigureAwait(false);
 			}
 
 			if (m_supportsConnectionAttributes && cs.ConnectionAttributes is null)
 				cs.ConnectionAttributes = CreateConnectionAttributes(cs.ApplicationName);
 
 			var password = GetPassword(cs, connection);
+
+			if (m_isCertificateValidationPending && password.Length == 0)
+			{
+				// there is no shared secret that can be used to validate the certificate, so don't send the handshake response
+				Log.CertificateErrorNoPassword(m_logger, Id, m_sslPolicyErrors);
+				throw RejectUnverifiedCertificate();
+			}
 
 			// send a caching_sha2_password response if the server advertised support in the initial handshake
 			var useCachingSha2 = initialHandshake.AuthPluginName == "caching_sha2_password";
@@ -584,29 +591,15 @@ internal sealed partial class ServerSession : IServerCapabilities
 					Log.CertificateErrorUnixSocket(m_logger, Id, m_sslPolicyErrors);
 					ignoreCertificateError = true;
 				}
-				else if (string.IsNullOrEmpty(password))
-				{
-					// there is no shared secret that can be used to validate the certificate
-					Log.CertificateErrorNoPassword(m_logger, Id, m_sslPolicyErrors);
-				}
 				else if (ValidateFingerprint(ok.StatusInfo, initialHandshake.AuthPluginData.AsSpan(0, 20)))
 				{
 					Log.CertificateErrorValidThumbprint(m_logger, Id, m_sslPolicyErrors);
+					m_isCertificateValidationPending = false;
 					ignoreCertificateError = true;
 				}
 
 				if (!ignoreCertificateError)
-				{
-					ShutdownSocket();
-					HostName = "";
-					lock (m_lock)
-						m_state = State.Failed;
-
-					// throw a MySqlException with an AuthenticationException InnerException to mimic what would have happened if ValidateRemoteCertificate returned false
-					var innerException = new AuthenticationException($"The remote certificate was rejected due to the following error: {m_sslPolicyErrors}");
-					Log.CouldNotInitializeTlsConnection(m_logger, innerException, Id);
-					throw new MySqlException(MySqlErrorCode.UnableToConnectToHost, "SSL Authentication Error", innerException);
-				}
+					throw RejectUnverifiedCertificate();
 			}
 
 			var redirectionUrl = ok.RedirectionUrl;
@@ -931,11 +924,32 @@ internal sealed partial class ServerSession : IServerCapabilities
 	private bool IsSecureTransportForAuthentication(string authenticationMethod) =>
 		m_isSecureConnection || (m_isUnixSocketConnection && authenticationMethod == "caching_sha2_password");
 
+	// Fails the connection (without sending anything further to the server) and creates the same exception that would
+	// have been thrown if ValidateRemoteCertificate had returned false during the TLS handshake.
+	private MySqlException RejectUnverifiedCertificate()
+	{
+		ShutdownSocket();
+		HostName = "";
+		lock (m_lock)
+			m_state = State.Failed;
+
+		var innerException = new AuthenticationException($"The remote certificate was rejected due to the following error: {m_sslPolicyErrors}");
+		Log.CouldNotInitializeTlsConnection(m_logger, innerException, Id);
+		return new MySqlException(MySqlErrorCode.UnableToConnectToHost, "SSL Authentication Error", innerException);
+	}
+
 	private async Task<PayloadData> SwitchAuthenticationAsync(ConnectionSettings cs, string password, PayloadData payload, IOBehavior ioBehavior, CancellationToken cancellationToken)
 	{
 		// if the server didn't support the hashed password; rehash with the new challenge
 		var switchRequest = AuthenticationMethodSwitchRequestPayload.Create(payload.Span);
 		Log.SwitchingToAuthenticationMethod(m_logger, Id, switchRequest.Name);
+
+		// While certificate validation is pending, only respond to an authentication method that provides the password hash that's
+		// used to verify the certificate (see ValidateFingerprint). A response to any other method can't lead to a verified connection,
+		// but could be relayed to the real server by a man-in-the-middle. (mysql_clear_password is rejected below.)
+		if (m_isCertificateValidationPending && switchRequest.Name is "caching_sha2_password" or "sha256_password" or "auth_gssapi_client")
+			throw RejectUnverifiedCertificate();
+
 		switch (switchRequest.Name)
 		{
 			case "mysql_native_password":
@@ -1029,6 +1043,8 @@ internal sealed partial class ServerSession : IServerCapabilities
 					byte[] response;
 					if (plugin is IAuthenticationPlugin3 plugin3)
 						plugin3.CreateResponseAndPasswordHash(password, switchRequest.Data, out response, out m_passwordHash);
+					else if (m_isCertificateValidationPending)
+						throw RejectUnverifiedCertificate();
 					else
 						response = plugin.CreateResponse(password, switchRequest.Data);
 
@@ -1536,7 +1552,7 @@ internal sealed partial class ServerSession : IServerCapabilities
 		return false;
 	}
 
-	private async Task InitSslAsync(ProtocolCapabilities serverCapabilities, ConnectionSettings cs, MySqlConnection connection, SslProtocols sslProtocols, IOBehavior ioBehavior, CancellationToken cancellationToken)
+	private async Task InitSslAsync(ProtocolCapabilities serverCapabilities, ConnectionSettings cs, MySqlConnection connection, SslProtocols sslProtocols, bool canAuthenticationMethodValidateCertificate, IOBehavior ioBehavior, CancellationToken cancellationToken)
 	{
 		Log.InitializingTlsConnection(m_logger, Id);
 		X509CertificateCollection? clientCertificates = null;
@@ -1714,7 +1730,7 @@ internal sealed partial class ServerSession : IServerCapabilities
 			if (cs.SslMode is MySqlSslMode.Preferred or MySqlSslMode.Required)
 				return true;
 
-			// if there are errors, then try to build a path to a root certificate from the certificates presented by the remote host
+			// if there are errors, then check if the server's certificate was issued by one of the provided SSL CA certificates (which the OS may not trust)
 			if ((rcbPolicyErrors & SslPolicyErrors.RemoteCertificateChainErrors) != 0 &&
 				rcbChain is not null &&
 				caCertificateChain is not null &&
@@ -1743,7 +1759,12 @@ internal sealed partial class ServerSession : IServerCapabilities
 			if (cs.SslMode == MySqlSslMode.VerifyCA)
 				rcbPolicyErrors &= ~SslPolicyErrors.RemoteCertificateNameMismatch;
 
-			if (rcbCertificate is X509Certificate2 cert2)
+			// A certificate that fails validation fails the TLS handshake, before any authentication data is sent. The exception is "zero-configuration
+			// TLS" (https://mariadb.org/mission-impossible-zero-configuration-ssl/): the certificate is accepted provisionally and verified after
+			// authentication, using a hash of its fingerprint in the OK packet. This is only used if no CA was explicitly configured (i.e., SslCa is always
+			// enforced) and the server's authentication method can produce that hash (or the connection can't be intercepted).
+			var canDeferValidation = caCertificateChain is null && (canAuthenticationMethodValidateCertificate || cs.ConnectionProtocol == MySqlConnectionProtocol.UnixSocket);
+			if (rcbPolicyErrors != SslPolicyErrors.None && canDeferValidation && rcbCertificate is X509Certificate2 cert2)
 			{
 				// saving sha256 thumbprint and SSL errors until thumbprint validation
 #if NET7_0_OR_GREATER
@@ -1753,6 +1774,7 @@ internal sealed partial class ServerSession : IServerCapabilities
 				m_remoteCertificateSha2Thumbprint = sha256.ComputeHash(cert2.RawData);
 #endif
 				m_sslPolicyErrors = rcbPolicyErrors;
+				m_isCertificateValidationPending = cs.ConnectionProtocol != MySqlConnectionProtocol.UnixSocket;
 				return true;
 			}
 
@@ -2326,4 +2348,5 @@ internal sealed partial class ServerSession : IServerCapabilities
 	private byte[]? m_passwordHash;
 	private byte[]? m_remoteCertificateSha2Thumbprint;
 	private SslPolicyErrors m_sslPolicyErrors;
+	private bool m_isCertificateValidationPending;
 }

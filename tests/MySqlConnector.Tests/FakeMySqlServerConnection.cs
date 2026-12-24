@@ -292,36 +292,36 @@ internal sealed class FakeMySqlServerConnection
 	}
 
 	// Emulates a (potentially malicious) server that supports TLS. This implements just enough of the protocol to
-	// complete a TLS handshake and then request cleartext-password authentication, in order to verify that the client
-	// will not transmit its password to a server whose certificate it hasn't verified; see GHSA-473q-m89c-ghf8.
+	// complete a TLS handshake and then (optionally) request a different authentication method, in order to verify what
+	// the client will send to a server whose certificate it hasn't verified; see GHSA-473q-m89c-ghf8.
 	private async Task RunWithTlsAsync(NetworkStream networkStream, X509Certificate2 serverCertificate, CancellationToken cancellationToken)
 	{
 		try
 		{
-			// perform the server side of the TLS handshake
-			using var sslStream = new SslStream(networkStream, leaveInnerStreamOpen: true);
-			await sslStream.AuthenticateAsServerAsync(serverCertificate, clientCertificateRequired: false, SslProtocols.Tls12, checkCertificateRevocation: false);
-
-			// the client now sends its real handshake response (sequence number 2), encrypted
-			await ReadPayloadAsync(sslStream, cancellationToken);
-
-			if (m_server.RequestClearPasswordSwitch)
+			// A client that doesn't trust the server's certificate closes the connection instead of sending a response; this is recorded as null.
+			byte[] handshakeResponse = null;
+			byte[] authSwitchResponse = null;
+			try
 			{
-				// request a switch to cleartext-password authentication (sequence number 3)
-				await SendAsync(sslStream, 3, WriteClearPasswordSwitchRequest);
+				// perform the server side of the TLS handshake
+				using var sslStream = new SslStream(networkStream, leaveInnerStreamOpen: true);
+				await sslStream.AuthenticateAsServerAsync(serverCertificate, clientCertificateRequired: false, SslProtocols.Tls12, checkCertificateRevocation: false);
 
-				// A vulnerable client sends the NUL-terminated plaintext password (sequence number 4) even though the
-				// server's certificate has not been verified; a fixed client refuses and closes the connection instead.
-				try
+				// the client now sends its real handshake response (sequence number 2), encrypted
+				handshakeResponse = await ReadPayloadAsync(sslStream, cancellationToken);
+
+				if (m_server.AuthSwitchPluginName is { } authSwitchPluginName)
 				{
-					var response = await ReadPayloadAsync(sslStream, cancellationToken);
-					m_server.SetClearPasswordResponse(response);
-				}
-				catch (Exception ex) when (ex is EndOfStreamException or IOException or OperationCanceledException or ObjectDisposedException)
-				{
-					m_server.SetClearPasswordResponse(null);
+					// request a switch to a different authentication method (sequence number 3) and read the client's response (sequence number 4)
+					await SendAsync(sslStream, 3, x => WriteAuthSwitchRequest(x, authSwitchPluginName));
+					authSwitchResponse = await ReadPayloadAsync(sslStream, cancellationToken);
 				}
 			}
+			catch (Exception ex) when (ex is EndOfStreamException or IOException or AuthenticationException or OperationCanceledException or ObjectDisposedException)
+			{
+			}
+
+			m_server.SetTlsResponses(handshakeResponse, authSwitchResponse);
 		}
 		catch (Exception ex)
 		{
@@ -413,7 +413,7 @@ internal sealed class FakeMySqlServerConnection
 		writer.Write(authData, 8, authData.Length - 8);
 		if (authData.Length - 8 < 13)
 			writer.Write(new byte[13 - (authData.Length - 8)]); // have to write at least 13 bytes
-		writer.Write(Encoding.UTF8.GetBytes("mysql_native_password"));
+		writer.Write(Encoding.UTF8.GetBytes(m_server.AuthPluginName));
 		if (!m_server.SuppressAuthPluginNameTerminatingNull)
 			writer.Write((byte) 0);
 	}
@@ -435,10 +435,12 @@ internal sealed class FakeMySqlServerConnection
 		writer.WriteRaw(message);
 	}
 
-	private static void WriteClearPasswordSwitchRequest(BinaryWriter writer)
+	private static void WriteAuthSwitchRequest(BinaryWriter writer, string name)
 	{
 		writer.Write(AuthenticationMethodSwitchRequestPayload.Signature);
-		writer.WriteNullTerminated("mysql_clear_password");
+		writer.WriteNullTerminated(name);
+		writer.Write(new byte[20]); // auth plugin data
+		writer.Write((byte) 0);
 	}
 
 	private readonly FakeMySqlServer m_server;

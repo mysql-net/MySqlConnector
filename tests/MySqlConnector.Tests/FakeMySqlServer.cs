@@ -13,7 +13,8 @@ public sealed class FakeMySqlServer
 		m_connections = [];
 		m_tasks = [];
 		m_receivedCommands = [];
-		m_clearPasswordResponse = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		m_handshakeResponse = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		m_authSwitchResponse = new(TaskCreationOptions.RunContinuationsAsynchronously);
 	}
 
 	public void Start()
@@ -110,13 +111,20 @@ public sealed class FakeMySqlServer
 	// handshake (using this certificate) when the client requests it.
 	public X509Certificate2 ServerCertificate { get; set; }
 
-	// When true (and ServerCertificate is set), the server requests a switch to "mysql_clear_password" authentication
-	// immediately after the TLS handshake, then records what the client sends in response (see ClearPasswordResponse).
-	public bool RequestClearPasswordSwitch { get; set; }
+	// The authentication method the server advertises in its initial handshake.
+	public string AuthPluginName { get; set; } = "mysql_native_password";
 
-	// Completes with the payload the client sends in response to a "mysql_clear_password" auth switch request, or with
-	// null if the client refused to send its password and instead closed the connection.
-	public Task<byte[]> ClearPasswordResponse => m_clearPasswordResponse.Task;
+	// When set (and ServerCertificate is set), the server requests a switch to this authentication method after it receives
+	// the client's handshake response, then records what the client sends in response (see AuthSwitchResponse).
+	public string AuthSwitchPluginName { get; set; }
+
+	// Completes with the handshake response the client sends after the TLS handshake, or with null if the client closed the
+	// connection instead (e.g., because it rejected the server's certificate).
+	public Task<byte[]> HandshakeResponse => m_handshakeResponse.Task;
+
+	// Completes with the payload the client sends in response to the auth switch request, or with null if the client refused
+	// to respond and closed the connection instead.
+	public Task<byte[]> AuthSwitchResponse => m_authSwitchResponse.Task;
 
 	internal void CancelQuery(int connectionId)
 	{
@@ -137,9 +145,17 @@ public sealed class FakeMySqlServer
 		}
 	}
 
-	internal void SetClearPasswordResponse(byte[] response) => m_clearPasswordResponse.TrySetResult(response);
+	internal void SetTlsResponses(byte[] handshakeResponse, byte[] authSwitchResponse)
+	{
+		m_handshakeResponse.TrySetResult(handshakeResponse);
+		m_authSwitchResponse.TrySetResult(authSwitchResponse);
+	}
 
-	internal void SetServerException(Exception exception) => m_clearPasswordResponse.TrySetException(exception);
+	internal void SetServerException(Exception exception)
+	{
+		m_handshakeResponse.TrySetException(exception);
+		m_authSwitchResponse.TrySetException(exception);
+	}
 
 	private async Task AcceptConnectionsAsync()
 	{
@@ -161,7 +177,8 @@ public sealed class FakeMySqlServer
 	private readonly List<FakeMySqlServerConnection> m_connections;
 	private readonly List<Task> m_tasks;
 	private readonly List<string> m_receivedCommands;
-	private readonly TaskCompletionSource<byte[]> m_clearPasswordResponse;
+	private readonly TaskCompletionSource<byte[]> m_handshakeResponse;
+	private readonly TaskCompletionSource<byte[]> m_authSwitchResponse;
 	private CancellationTokenSource m_cts;
 	private int m_activeConnections;
 }

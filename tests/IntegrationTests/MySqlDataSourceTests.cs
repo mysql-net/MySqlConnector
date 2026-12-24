@@ -202,7 +202,7 @@ public class MySqlDataSourceTests : IClassFixture<DatabaseFixture>
 
 		using var dataSource = builder.Build();
 		using var connection = dataSource.CreateConnection();
-		if (expectedSuccess || AppConfig.SupportedFeatures.HasFlag(ServerFeatures.TlsFingerprintValidation))
+		if (expectedSuccess || (clearCA && AppConfig.SupportedFeatures.HasFlag(ServerFeatures.TlsFingerprintValidation)))
 			await connection.OpenAsync();
 		else
 			await Assert.ThrowsAsync<MySqlException>(connection.OpenAsync);
