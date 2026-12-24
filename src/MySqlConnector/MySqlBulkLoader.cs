@@ -234,6 +234,8 @@ public sealed class MySqlBulkLoader
 	private string CreateSql()
 	{
 		var sb = new StringBuilder("LOAD DATA ");
+		var noBackslashEscapes = Connection.NoBackslashEscapes;
+		string EscapeString(string value) => noBackslashEscapes ? value.Replace("'", "''") : MySqlHelper.EscapeString(value);
 
 		sb.Append(Priority switch
 		{
@@ -246,7 +248,7 @@ public sealed class MySqlBulkLoader
 			sb.Append("LOCAL ");
 
 #pragma warning disable CA1305 // StringBuilder.Append is only being used with strings, which aren't locale-sensitive
-		sb.Append($"INFILE '{MySqlHelper.EscapeString(FileName!)}' ");
+		sb.Append($"INFILE '{EscapeString(FileName!)}' ");
 
 		sb.Append(ConflictOption switch
 		{
@@ -260,14 +262,14 @@ public sealed class MySqlBulkLoader
 		if (CharacterSet is not null)
 			sb.Append($"CHARACTER SET {CharacterSet} ");
 
-		var fieldsTerminatedBy = FieldTerminator is null ? "" : $"TERMINATED BY '{MySqlHelper.EscapeString(FieldTerminator)}' ";
-		var fieldsEnclosedBy = FieldQuotationCharacter == default ? "" : $"{(FieldQuotationOptional ? "OPTIONALLY " : "")}ENCLOSED BY '{MySqlHelper.EscapeString(FieldQuotationCharacter.ToString())}' ";
-		var fieldsEscapedBy = EscapeCharacter == default ? "" : $"ESCAPED BY '{MySqlHelper.EscapeString(EscapeCharacter.ToString())}' ";
+		var fieldsTerminatedBy = FieldTerminator is null ? "" : $"TERMINATED BY '{EscapeString(FieldTerminator)}' ";
+		var fieldsEnclosedBy = FieldQuotationCharacter == default ? "" : $"{(FieldQuotationOptional ? "OPTIONALLY " : "")}ENCLOSED BY '{EscapeString(FieldQuotationCharacter.ToString())}' ";
+		var fieldsEscapedBy = EscapeCharacter == default ? "" : $"ESCAPED BY '{EscapeString(EscapeCharacter.ToString())}' ";
 		if (fieldsTerminatedBy.Length + fieldsEnclosedBy.Length + fieldsEscapedBy.Length > 0)
 			sb.Append($"FIELDS {fieldsTerminatedBy}{fieldsEnclosedBy}{fieldsEscapedBy}");
 
-		var linesTerminatedBy = LineTerminator is null ? "" : $"TERMINATED BY '{MySqlHelper.EscapeString(LineTerminator)}' ";
-		var linesStartingBy = LinePrefix is null ? "" : $"STARTING BY '{MySqlHelper.EscapeString(LinePrefix)}' ";
+		var linesTerminatedBy = LineTerminator is null ? "" : $"TERMINATED BY '{EscapeString(LineTerminator)}' ";
+		var linesStartingBy = LinePrefix is null ? "" : $"STARTING BY '{EscapeString(LinePrefix)}' ";
 		if (linesTerminatedBy.Length + linesStartingBy.Length > 0)
 			sb.Append($"LINES {linesTerminatedBy}{linesStartingBy}");
 
