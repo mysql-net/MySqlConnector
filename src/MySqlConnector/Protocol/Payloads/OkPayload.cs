@@ -76,12 +76,17 @@ internal sealed class OkPayload
 				statusBytes = reader.ReadLengthEncodedByteString(); // human-readable info
 				while (reader.BytesRemaining > 0)
 				{
-					var sessionStateChangeDataLength = checked((int) reader.ReadLengthEncodedInteger());
-					var endOffset = reader.Offset + sessionStateChangeDataLength;
+					var sessionStateChangeDataLength = reader.ReadLengthEncodedInteger();
+					if (sessionStateChangeDataLength > (ulong) (span.Length - reader.Offset))
+						throw new FormatException("Invalid session state change data length in OK packet.");
+					var endOffset = reader.Offset + (int) sessionStateChangeDataLength;
 					while (reader.Offset < endOffset)
 					{
 						var kind = (SessionTrackKind) reader.ReadByte();
-						var dataLength = (int) reader.ReadLengthEncodedInteger();
+						var dataLength = reader.ReadLengthEncodedInteger();
+						if (reader.Offset > endOffset || dataLength > (ulong) (endOffset - reader.Offset))
+							throw new FormatException("Invalid session state item data length in OK packet.");
+						var dataEndOffset = reader.Offset + (int) dataLength;
 						switch (kind)
 						{
 							case SessionTrackKind.Schema:
@@ -89,7 +94,6 @@ internal sealed class OkPayload
 								break;
 
 							case SessionTrackKind.SystemVariables:
-								var systemVariablesEndOffset = reader.Offset + dataLength;
 								do
 								{
 									var systemVariableName = reader.ReadLengthEncodedByteString();
@@ -124,13 +128,15 @@ internal sealed class OkPayload
 											redirectionUrl = Encoding.UTF8.GetString(systemVariableValue);
 										}
 									}
-								} while (reader.Offset < systemVariablesEndOffset);
+								} while (reader.Offset < dataEndOffset);
 								break;
 
 							default:
-								reader.Offset += dataLength;
+								reader.Offset = dataEndOffset;
 								break;
 						}
+						if (reader.Offset != dataEndOffset)
+							throw new FormatException("Invalid session state item length in OK packet.");
 					}
 				}
 			}
