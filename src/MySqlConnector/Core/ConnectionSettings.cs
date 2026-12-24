@@ -57,6 +57,7 @@ internal sealed class ConnectionSettings
 		SslKeyFile = csb.SslKey;
 		CACertificateFile = csb.SslCa;
 		SkipCertificateRevocationCheck = csb.SkipCertificateRevocationCheck;
+		DeferCertificateValidation = csb.DeferCertificateValidation;
 		CertificateStoreLocation = csb.CertificateStoreLocation;
 		CertificateThumbprint = csb.CertificateThumbprint;
 
@@ -203,6 +204,7 @@ internal sealed class ConnectionSettings
 	public string SslCertificateFile { get; }
 	public string SslKeyFile { get; }
 	public bool SkipCertificateRevocationCheck { get; }
+	public bool DeferCertificateValidation { get; }
 	public MySqlCertificateStoreLocation CertificateStoreLocation { get; }
 	public string CertificateThumbprint { get; }
 	public SslProtocols TlsVersions { get; }
@@ -301,6 +303,7 @@ internal sealed class ConnectionSettings
 		SslKeyFile = other.SslKeyFile;
 		CACertificateFile = other.CACertificateFile;
 		SkipCertificateRevocationCheck = other.SkipCertificateRevocationCheck;
+		DeferCertificateValidation = other.DeferCertificateValidation;
 		CertificateStoreLocation = other.CertificateStoreLocation;
 		CertificateThumbprint = other.CertificateThumbprint;
 

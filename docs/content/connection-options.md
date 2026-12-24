@@ -133,11 +133,9 @@ These are the options that need to be used in order to configure a connection to
         <li><b>VerifyCA</b> - Always use SSL. Validates the CA but tolerates hostname mismatch.</li>
         <li><b>VerifyFull</b> - Always use SSL. Validates CA and hostname.</li>
       </ul>
-      <p>If <code>SslCa</code> is not set, <code>VerifyCA</code> and <code>VerifyFull</code> also support MariaDB’s
-        <a href="https://mariadb.org/mission-impossible-zero-configuration-ssl/">zero-configuration TLS</a> (MariaDB 11.4 and later):
-        a server certificate that isn’t trusted by the operating system is verified after authentication, using the account’s (non-empty) password.
-        In this mode, the client’s authentication response is sent before the server’s certificate has been verified.
-        Set <code>SslCa</code> to require the certificate to be verified during the TLS handshake.</p>
+      <p>A server certificate that isn’t trusted (by the operating system, or by <code>SslCa</code>) causes the connection to fail during the TLS handshake.
+        To use MariaDB’s <a href="https://mariadb.org/mission-impossible-zero-configuration-ssl/">zero-configuration TLS</a> with <code>VerifyCA</code> or <code>VerifyFull</code>,
+        set <code>DeferCertificateValidation=true</code>.</p>
     </td>
   </tr>
   <tr id="CertificateFile">
@@ -179,7 +177,7 @@ These are the options that need to be used in order to configure a connection to
     <td>
       <p>The path to a CA certificate file in a PEM Encoded (.pem) format. This should be used with <code>SslMode=VerifyCA</code> or <code>SslMode=VerifyFull</code> to enable verification of a CA certificate that is not trusted by the operating system’s certificate store.</p>
       <p>When this option is set, the connection fails during the TLS handshake unless the server’s certificate was issued by one of these CAs
-        (or by a CA that is trusted by the operating system); zero-configuration TLS is not used.</p>
+        (or by a CA that is trusted by the operating system).</p>
       <p>With <code>SslMode=VerifyFull</code>, a certificate issued by one of these CAs is rejected if it has been revoked (unless <code>SkipCertificateRevocationCheck</code> is set),
         but is accepted if its revocation status can’t be determined.</p>
       <p>To provide a custom callback to validate the remote certificate, leave this option empty and set <code>SslMode</code> to <code>Required</code> (or <code>Preferred</code>), then set <a href="/api/mysqlconnector/mysqlconnection/remotecertificatevalidationcallback/"><code>MySqlConnection.RemoteCertificateValidationCallback</code></a> before calling <a href="/api/mysqlconnector/mysqlconnection/open/"><code>MySqlConnection.Open</code></a>. The property should be set to a delegate that will validate the remote certificate, as per <a href="https://docs.microsoft.com/en-us/dotnet/api/system.net.security.remotecertificatevalidationcallback" title="RemoteCertificateValidationCallback Delegate (MSDN)">the documentation</a>.</p>
@@ -191,6 +189,20 @@ These are the options that need to be used in order to configure a connection to
     <td>
       <p>Turns off the TLS certificate revocation check when using <code>SslMode=VerifyFull</code>. This allows a connection to be made even when revocation status can't be determined, but it also means revoked certificates may not be detected. All other checks are still performed. Intended for private clouds that don't use revocation.</p>
       <p>This option may only be used with <code>SslMode=VerifyFull</code>.</p>
+    </td>
+  </tr>
+  <tr id="DeferCertificateValidation">
+    <td>Defer Certificate Validation, DeferCertificateValidation</td>
+    <td>false</td>
+    <td>
+      <p>Enables MariaDB’s <a href="https://mariadb.org/mission-impossible-zero-configuration-ssl/">zero-configuration TLS</a> (MariaDB 11.4 and later):
+        when using <code>SslMode=VerifyCA</code> or <code>SslMode=VerifyFull</code>, a server certificate that isn’t trusted by the operating system is accepted provisionally,
+        then validated after authentication, using the account’s (non-empty) password. The connection fails if the certificate can’t be validated this way.</p>
+      <p>When this option is set, the client’s authentication response is sent before the server’s certificate has been validated.
+        A man-in-the-middle doesn’t receive the password itself, but may be able to relay the response to the server to authenticate as the user,
+        or use it to test guesses of a weak password offline.
+        Use <code>SslCa</code> (or a certificate that is trusted by the operating system) instead when possible.</p>
+      <p>This option may only be used with <code>SslMode=VerifyCA</code> or <code>SslMode=VerifyFull</code>, and can’t be used with <code>SslCa</code>.</p>
     </td>
   </tr>
   <tr id="TlsVersion">

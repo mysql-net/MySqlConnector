@@ -946,8 +946,8 @@ internal sealed partial class ServerSession : IServerCapabilities
 
 		// While certificate validation is pending, only respond to an authentication method that provides the password hash that's
 		// used to verify the certificate (see ValidateFingerprint). A response to any other method can't lead to a verified connection,
-		// but could be relayed to the real server by a man-in-the-middle. (mysql_clear_password is rejected below.)
-		if (m_isCertificateValidationPending && switchRequest.Name is "caching_sha2_password" or "sha256_password" or "auth_gssapi_client")
+		// but could be relayed to the real server by a man-in-the-middle (or, for mysql_clear_password, would give it the password).
+		if (m_isCertificateValidationPending && switchRequest.Name is "caching_sha2_password" or "sha256_password" or "auth_gssapi_client" or "mysql_clear_password")
 			throw RejectUnverifiedCertificate();
 
 		switch (switchRequest.Name)
@@ -1740,10 +1740,12 @@ internal sealed partial class ServerSession : IServerCapabilities
 				rcbPolicyErrors &= ~SslPolicyErrors.RemoteCertificateNameMismatch;
 
 			// A certificate that fails validation fails the TLS handshake, before any authentication data is sent. The exception is "zero-configuration
-			// TLS" (https://mariadb.org/mission-impossible-zero-configuration-ssl/): the certificate is accepted provisionally and verified after
-			// authentication, using a hash of its fingerprint in the OK packet. This is only used if no CA was explicitly configured (i.e., SslCa is always
-			// enforced) and the server's authentication method can produce that hash (or the connection can't be intercepted).
-			var canDeferValidation = caCertificateChain is null && (canAuthenticationMethodValidateCertificate || cs.ConnectionProtocol == MySqlConnectionProtocol.UnixSocket);
+			// TLS" (https://mariadb.org/mission-impossible-zero-configuration-ssl/), which has to be enabled with DeferCertificateValidation: the
+			// certificate is accepted provisionally and verified after authentication, using a hash of its fingerprint in the OK packet. This requires
+			// the server's authentication method to be able to produce that hash. (A connection over a Unix socket can't be intercepted, so a
+			// certificate that fails validation is also accepted, unless a CA was explicitly configured.)
+			var canDeferValidation = caCertificateChain is null &&
+				((cs.DeferCertificateValidation && canAuthenticationMethodValidateCertificate) || cs.ConnectionProtocol == MySqlConnectionProtocol.UnixSocket);
 			if (rcbPolicyErrors != SslPolicyErrors.None && canDeferValidation && rcbCertificate is X509Certificate2 cert2)
 			{
 				// saving sha256 thumbprint and SSL errors until thumbprint validation
@@ -1797,6 +1799,11 @@ internal sealed partial class ServerSession : IServerCapabilities
 		if (cs.SkipCertificateRevocationCheck && cs.SslMode != MySqlSslMode.VerifyFull)
 		{
 			throw new MySqlException("SkipCertificateRevocationCheck may only be used with SslMode=VerifyFull");
+		}
+
+		if (cs.DeferCertificateValidation && (cs.SslMode is not (MySqlSslMode.VerifyCA or MySqlSslMode.VerifyFull) || caCertificateChain is not null))
+		{
+			throw new MySqlException("DeferCertificateValidation may only be used with SslMode=VerifyCA or SslMode=VerifyFull, and without SslCa");
 		}
 
 #if NETCOREAPP3_0_OR_GREATER

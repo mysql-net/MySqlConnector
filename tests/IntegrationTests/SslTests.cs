@@ -210,7 +210,7 @@ public class SslTests : IClassFixture<DatabaseFixture>
 		using var connection = new MySqlConnection(csb.ConnectionString);
 		connection.RemoteCertificateValidationCallback = (s, c, h, e) => true;
 
-		if (expectedSuccess || (clearCA && AppConfig.SupportedFeatures.HasFlag(ServerFeatures.TlsFingerprintValidation)))
+		if (expectedSuccess)
 			await connection.OpenAsync();
 		else
 			await Assert.ThrowsAsync<MySqlException>(async () => await connection.OpenAsync());
@@ -227,6 +227,9 @@ public class SslTests : IClassFixture<DatabaseFixture>
 		csb.SslMode = MySqlSslMode.VerifyFull;
 		csb.SslCa = "";
 		csb.UserID = "ssltest";
+#if !MYSQL_DATA
+		csb.DeferCertificateValidation = true;
+#endif
 		csb.Password = "test";
 		using var connection = new MySqlConnection(csb.ConnectionString);
 		await connection.OpenAsync();
@@ -241,6 +244,7 @@ public class SslTests : IClassFixture<DatabaseFixture>
 		csb.CertificateFile = null;
 		csb.SslMode = MySqlSslMode.VerifyFull;
 		csb.SslCa = "";
+		csb.DeferCertificateValidation = true;
 		csb.UserID = "ed25519user";
 		csb.Password = "Ed255!9";
 		using var connection = new MySqlConnection(csb.ConnectionString);
@@ -255,6 +259,7 @@ public class SslTests : IClassFixture<DatabaseFixture>
 		csb.CertificateFile = null;
 		csb.SslMode = MySqlSslMode.VerifyFull;
 		csb.SslCa = "";
+		csb.DeferCertificateValidation = true;
 		csb.UserID = "parsec-user";
 		csb.Password = "P@rs3c-Pa55";
 		using var connection = new MySqlConnection(csb.ConnectionString);

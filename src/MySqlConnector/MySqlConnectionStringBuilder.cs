@@ -288,6 +288,21 @@ public sealed class MySqlConnectionStringBuilder : DbConnectionStringBuilder
 	}
 
 	/// <summary>
+	/// Allows a server certificate that isn't trusted to be validated after authentication (using the password) when using
+	/// <see cref="MySqlSslMode.VerifyCA"/> or <see cref="MySqlSslMode.VerifyFull"/>. This enables MariaDB "zero-configuration TLS",
+	/// but the client's authentication response is sent before the server's certificate has been validated.
+	/// </summary>
+	[Category("TLS")]
+	[DefaultValue(false)]
+	[Description("Allows a server certificate that isn't trusted to be validated after authentication (using the password) when using VerifyCA or VerifyFull.")]
+	[DisplayName("Defer Certificate Validation")]
+	public bool DeferCertificateValidation
+	{
+		get => MySqlConnectionStringOption.DeferCertificateValidation.GetValue(this);
+		set => MySqlConnectionStringOption.DeferCertificateValidation.SetValue(this, value);
+	}
+
+	/// <summary>
 	/// The TLS versions which may be used during TLS negotiation, or empty to use OS defaults.
 	/// </summary>
 	[AllowNull]
@@ -938,6 +953,7 @@ internal abstract partial class MySqlConnectionStringOption
 	public static readonly MySqlConnectionStringReferenceOption<string> SslKey;
 	public static readonly MySqlConnectionStringReferenceOption<string> SslCa;
 	public static readonly MySqlConnectionStringValueOption<bool> SkipCertificateRevocationCheck;
+	public static readonly MySqlConnectionStringValueOption<bool> DeferCertificateValidation;
 	public static readonly MySqlConnectionStringReferenceOption<string> TlsVersion;
 	public static readonly MySqlConnectionStringReferenceOption<string> TlsCipherSuites;
 
@@ -1082,6 +1098,10 @@ internal abstract partial class MySqlConnectionStringOption
 
 		AddOption(options, SkipCertificateRevocationCheck = new(
 			keys: ["Skip Certificate Revocation Check", "SkipCertificateRevocationCheck"],
+			defaultValue: false));
+
+		AddOption(options, DeferCertificateValidation = new(
+			keys: ["Defer Certificate Validation", "DeferCertificateValidation"],
 			defaultValue: false));
 
 		AddOption(options, TlsVersion = new(

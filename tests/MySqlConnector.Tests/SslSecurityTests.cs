@@ -1,4 +1,3 @@
-using System.IO;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -8,15 +7,17 @@ namespace MySqlConnector.Tests;
 
 public class SslSecurityTests
 {
-	[Fact]
-	public async Task DoesNotSendCleartextPasswordToServerWithUnverifiedCertificate()
+	[Theory]
+	[InlineData(ServerSession.TestHostNameTreatedAsRemote)]
+	[InlineData("127.0.0.1")] // a loopback connection isn't exempt when certificate validation was requested
+	public async Task DoesNotSendCleartextPasswordToServerWithUnverifiedCertificate(string hostName)
 	{
 		// skip this test on Windows CI builds because it fails for as-yet-unknown reasons
 		if (Utility.IsWindows() && SkipCITheoryAttribute.IsCiBuild)
 			return;
 
 		// Regression test for GHSA-473q-m89c-ghf8.
-		// With SslMode=VerifyCA/VerifyFull and no configured SslCa, MySqlConnector defers TLS certificate validation
+		// With SslMode=VerifyCA/VerifyFull and DeferCertificateValidation=true, MySqlConnector defers TLS certificate validation
 		// until after authentication (to support MariaDB "zero-configuration TLS", where a self-signed certificate is
 		// validated via a fingerprint derived from the password). A man-in-the-middle can complete the TLS handshake
 		// with any self-signed certificate and then request cleartext-password authentication; the client must not
@@ -32,11 +33,12 @@ public class SslSecurityTests
 		{
 			var csb = new MySqlConnectionStringBuilder
 			{
-				Server = ServerSession.TestHostNameTreatedAsRemote,
+				Server = hostName,
 				Port = (uint) server.Port,
 				UserID = "root",
 				Password = "S3cr3t-Pa55word!",
 				SslMode = MySqlSslMode.VerifyFull,
+				DeferCertificateValidation = true,
 				TlsVersion = "TLS 1.2",
 				Pooling = false,
 				ConnectionTimeout = 15,
@@ -59,18 +61,15 @@ public class SslSecurityTests
 	}
 
 	[Theory]
-	[InlineData(true, "mysql_native_password", "S3cr3t-Pa55word!")] // SslCa is always enforced during the TLS handshake
-	[InlineData(false, "caching_sha2_password", "S3cr3t-Pa55word!")] // the server's authentication method can't validate the certificate
-	[InlineData(false, "mysql_native_password", "")] // there is no password to validate the certificate with
-	public async Task DoesNotSendHandshakeResponseToServerWithUnverifiableCertificate(bool useSslCa, string authPluginName, string password)
+	[InlineData(false, "mysql_native_password", "S3cr3t-Pa55word!")] // the certificate is validated during the TLS handshake by default
+	[InlineData(true, "caching_sha2_password", "S3cr3t-Pa55word!")] // the server's authentication method can't validate the certificate
+	[InlineData(true, "mysql_native_password", "")] // there is no password to validate the certificate with
+	public async Task DoesNotSendHandshakeResponseToServerWithUnverifiableCertificate(bool deferCertificateValidation, string authPluginName, string password)
 	{
-		// The server's certificate can only be validated after authentication (see above) if the hash in the server's OK packet
+		// The server's certificate can only be validated after authentication (see above) if that is enabled and the hash in the server's OK packet
 		// can be checked. Otherwise, the client must not send its handshake response, which a man-in-the-middle could relay
 		// to the real server to authenticate as the user.
 		using var certificate = CreateSelfSignedCertificate();
-		using var caCertificate = CreateSelfSignedCertificate();
-		var caCertificatePath = Path.GetTempFileName();
-		File.WriteAllText(caCertificatePath, $"-----BEGIN CERTIFICATE-----\n{Convert.ToBase64String(caCertificate.RawData, Base64FormattingOptions.InsertLineBreaks)}\n-----END CERTIFICATE-----\n");
 		var server = new FakeMySqlServer
 		{
 			ServerCertificate = certificate,
@@ -79,17 +78,13 @@ public class SslSecurityTests
 		server.Start();
 		try
 		{
-			var csb = CreateConnectionStringBuilder(server, password);
-			if (useSslCa)
-				csb.SslCa = caCertificatePath;
-			using var connection = new MySqlConnection(csb.ConnectionString);
+			using var connection = new MySqlConnection(CreateConnectionStringBuilder(server, password, deferCertificateValidation).ConnectionString);
 			await Assert.ThrowsAsync<MySqlException>(() => connection.OpenAsync(TestContext.Current.CancellationToken));
 			Assert.Null(await server.HandshakeResponse);
 		}
 		finally
 		{
 			server.Stop();
-			File.Delete(caCertificatePath);
 		}
 	}
 
@@ -106,7 +101,7 @@ public class SslSecurityTests
 		server.Start();
 		try
 		{
-			using var connection = new MySqlConnection(CreateConnectionStringBuilder(server, "S3cr3t-Pa55word!").ConnectionString);
+			using var connection = new MySqlConnection(CreateConnectionStringBuilder(server, "S3cr3t-Pa55word!", deferCertificateValidation: true).ConnectionString);
 			await Assert.ThrowsAsync<MySqlException>(() => connection.OpenAsync(TestContext.Current.CancellationToken));
 			Assert.NotNull(await server.HandshakeResponse);
 			Assert.Null(await server.AuthSwitchResponse);
@@ -117,7 +112,7 @@ public class SslSecurityTests
 		}
 	}
 
-	private static MySqlConnectionStringBuilder CreateConnectionStringBuilder(FakeMySqlServer server, string password) =>
+	private static MySqlConnectionStringBuilder CreateConnectionStringBuilder(FakeMySqlServer server, string password, bool deferCertificateValidation) =>
 		new()
 		{
 			Server = "127.0.0.1", // not TestHostNameTreatedAsRemote, which Windows CI builds can't connect to
@@ -125,6 +120,7 @@ public class SslSecurityTests
 			UserID = "root",
 			Password = password,
 			SslMode = MySqlSslMode.VerifyFull,
+			DeferCertificateValidation = deferCertificateValidation,
 			TlsVersion = "TLS 1.2",
 			Pooling = false,
 			ConnectionTimeout = 15,
