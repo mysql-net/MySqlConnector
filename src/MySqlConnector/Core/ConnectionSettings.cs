@@ -306,6 +306,10 @@ internal sealed class ConnectionSettings
 		DeferCertificateValidation = other.DeferCertificateValidation;
 		CertificateStoreLocation = other.CertificateStoreLocation;
 		CertificateThumbprint = other.CertificateThumbprint;
+		TlsVersions = other.TlsVersions;
+#if NETCOREAPP3_0_OR_GREATER
+		TlsCipherSuites = other.TlsCipherSuites;
+#endif
 
 		Pooling = other.Pooling;
 		ConnectionLifeTime = other.ConnectionLifeTime;
@@ -321,6 +325,7 @@ internal sealed class ConnectionSettings
 		AllowZeroDateTime = other.AllowZeroDateTime;
 		ApplicationName = other.ApplicationName;
 		AutoEnlist = other.AutoEnlist;
+		CancellationTimeout = other.CancellationTimeout;
 		ConnectionTimeout = other.ConnectionTimeout;
 		ConvertZeroDateTime = other.ConvertZeroDateTime;
 		DateTimeKind = other.DateTimeKind;
