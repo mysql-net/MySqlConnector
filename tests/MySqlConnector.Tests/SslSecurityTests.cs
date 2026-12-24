@@ -112,6 +112,31 @@ public class SslSecurityTests
 		}
 	}
 
+	[Fact]
+	public async Task RejectsOversizedAuthSwitchNonce()
+	{
+		// the nonce in an auth switch request must not be used to size a stack allocation, which would overflow the stack
+		using var certificate = CreateSelfSignedCertificate();
+		var server = new FakeMySqlServer
+		{
+			ServerCertificate = certificate,
+			AuthSwitchPluginName = "caching_sha2_password",
+			AuthSwitchData = new byte[8 * 1024 * 1024],
+		};
+		server.Start();
+		try
+		{
+			var csb = CreateConnectionStringBuilder(server, "S3cr3t-Pa55word!", deferCertificateValidation: false);
+			csb.SslMode = MySqlSslMode.Required;
+			using var connection = new MySqlConnection(csb.ConnectionString);
+			await Assert.ThrowsAsync<FormatException>(() => connection.OpenAsync(TestContext.Current.CancellationToken));
+		}
+		finally
+		{
+			server.Stop();
+		}
+	}
+
 	private static MySqlConnectionStringBuilder CreateConnectionStringBuilder(FakeMySqlServer server, string password, bool deferCertificateValidation) =>
 		new()
 		{

@@ -83,6 +83,10 @@ internal static class AuthenticationUtility
 #endif
 	private static byte[] HashPasswordWithNonce(ReadOnlySpan<byte> nonce, string password)
 	{
+		// the server controls the nonce, which is used to size a stack allocation below
+		if (nonce.Length != 20)
+			throw new FormatException($"Expected a 20-byte nonce but received {nonce.Length} bytes.");
+
 #if !NET5_0_OR_GREATER
 		using var sha256 = SHA256.Create();
 #endif

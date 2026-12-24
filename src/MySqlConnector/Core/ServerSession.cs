@@ -1027,7 +1027,9 @@ internal sealed partial class ServerSession : IServerCapabilities
 				if (extendedSalt.Length > 2 && extendedSalt[0] == 1 && extendedSalt[1] == 'P')
 					extendedSalt = extendedSalt[1..];
 
-				Span<byte> combinedData = stackalloc byte[switchRequest.Data.Length + extendedSalt.Length];
+				// the server controls these lengths (normally 32 + 20 bytes), so only use the stack for a plausible size
+				var combinedLength = switchRequest.Data.Length + extendedSalt.Length;
+				Span<byte> combinedData = combinedLength <= 256 ? stackalloc byte[combinedLength] : new byte[combinedLength];
 				switchRequest.Data.CopyTo(combinedData);
 				extendedSalt.CopyTo(combinedData.Slice(switchRequest.Data.Length));
 

@@ -121,6 +121,9 @@ public sealed class FakeMySqlServer
 	// the client's handshake response, then records what the client sends in response (see AuthSwitchResponse).
 	public string AuthSwitchPluginName { get; set; }
 
+	// The authentication data that is sent with the auth switch request.
+	public byte[] AuthSwitchData { get; set; } = new byte[20];
+
 	// Completes with the handshake response the client sends after the TLS handshake, or with null if the client closed the
 	// connection instead (e.g., because it rejected the server's certificate).
 	public Task<byte[]> HandshakeResponse => m_handshakeResponse.Task;

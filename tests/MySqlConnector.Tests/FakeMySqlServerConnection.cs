@@ -319,7 +319,7 @@ internal sealed class FakeMySqlServerConnection
 				if (m_server.AuthSwitchPluginName is { } authSwitchPluginName)
 				{
 					// request a switch to a different authentication method (sequence number 3) and read the client's response (sequence number 4)
-					await SendAsync(sslStream, 3, x => WriteAuthSwitchRequest(x, authSwitchPluginName));
+					await SendAsync(sslStream, 3, x => WriteAuthSwitchRequest(x, authSwitchPluginName, m_server.AuthSwitchData));
 					authSwitchResponse = await ReadPayloadAsync(sslStream, cancellationToken);
 				}
 			}
@@ -441,11 +441,11 @@ internal sealed class FakeMySqlServerConnection
 		writer.WriteRaw(message);
 	}
 
-	private static void WriteAuthSwitchRequest(BinaryWriter writer, string name)
+	private static void WriteAuthSwitchRequest(BinaryWriter writer, string name, byte[] data)
 	{
 		writer.Write(AuthenticationMethodSwitchRequestPayload.Signature);
 		writer.WriteNullTerminated(name);
-		writer.Write(new byte[20]); // auth plugin data
+		writer.Write(data); // auth plugin data
 		writer.Write((byte) 0);
 	}
 
