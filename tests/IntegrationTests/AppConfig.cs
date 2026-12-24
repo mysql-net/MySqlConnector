@@ -76,6 +76,7 @@ public static class AppConfig
 	{
 		var csb = CreateConnectionStringBuilder();
 		csb.UserID = GSSAPIUser;
+		csb.Password = null;
 		csb.Database = null;
 		return csb;
 	}

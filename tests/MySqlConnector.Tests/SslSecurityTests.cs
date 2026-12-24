@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using MySqlConnector.Protocol;
 using MySqlConnector.Utilities;
 
 namespace MySqlConnector.Tests;
@@ -105,6 +106,35 @@ public class SslSecurityTests
 			await Assert.ThrowsAsync<MySqlException>(() => connection.OpenAsync(TestContext.Current.CancellationToken));
 			Assert.NotNull(await server.HandshakeResponse);
 			Assert.Null(await server.AuthSwitchResponse);
+		}
+		finally
+		{
+			server.Stop();
+		}
+	}
+
+	[Fact]
+	public async Task DoesNotUseIntegratedAuthenticationWhenPasswordIsSpecified()
+	{
+		// a server (or man-in-the-middle) must not be able to make a client that was configured with a password authenticate as the current OS user
+		using var certificate = CreateSelfSignedCertificate();
+		var server = new FakeMySqlServer
+		{
+			ServerCertificate = certificate,
+			AuthSwitchPluginName = "auth_gssapi_client",
+			AuthSwitchData = Encoding.UTF8.GetBytes("HTTP/other-server.example.com"),
+		};
+		server.Start();
+		try
+		{
+			var csb = CreateConnectionStringBuilder(server, "S3cr3t-Pa55word!", deferCertificateValidation: false);
+			csb.SslMode = MySqlSslMode.Required;
+			using var connection = new MySqlConnection(csb.ConnectionString);
+			await Assert.ThrowsAsync<MySqlException>(() => connection.OpenAsync(TestContext.Current.CancellationToken));
+
+			// the client closes the connection (with COM_QUIT) instead of sending a security token
+			var authSwitchResponse = await server.AuthSwitchResponse;
+			Assert.Equal([(byte) CommandKind.Quit], authSwitchResponse);
 		}
 		finally
 		{

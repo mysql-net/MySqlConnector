@@ -458,7 +458,7 @@ These are the other options that MySqlConnector supports. They are set to sensib
   <tr id="ServerSPN">
     <td>Server SPN, ServerSPN</td>
     <td></td>
-    <td>For MariaDB <a href="https://mariadb.com/kb/en/library/authentication-plugin-gssapi/"><code>auth_gssapi_client</code></a> authentication. Specifies the server’s Service Principal Name (to verify that authentication is occurring with the correct server).</td>
+    <td>For MariaDB <a href="https://mariadb.com/kb/en/library/authentication-plugin-gssapi/"><code>auth_gssapi_client</code></a> authentication. Specifies the server’s Service Principal Name (to verify that authentication is occurring with the correct server). This authentication method uses the credentials of the current Windows or Kerberos user, so MySqlConnector only responds to a server that requests it if <code>ServerSPN</code> is set or no <code>Password</code> is specified.</td>
   </tr>
   <tr id="TreatTinyAsBoolean">
     <td>Treat Tiny As Boolean, TreatTinyAsBoolean</td>

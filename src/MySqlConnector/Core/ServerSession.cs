@@ -1001,6 +1001,10 @@ internal sealed partial class ServerSession : IServerCapabilities
 				}
 
 			case "auth_gssapi_client":
+				// This method authenticates as the current Windows (or Kerberos) user, to a Service Principal Name that the server supplies
+				// unless ServerSPN is set. A client that was given a password isn't expecting to do that, so don't let the server choose it.
+				if (password.Length != 0 && cs.ServerSPN.Length == 0)
+					throw new MySqlException(MySqlErrorCode.UnableToConnectToHost, $"Authentication method '{switchRequest.Name}' was requested by the server, but a password was specified. To use this authentication method, remove the password or set ServerSPN.");
 				return await AuthGSSAPI.AuthenticateAsync(cs, switchRequest.Data, this, ioBehavior, cancellationToken).ConfigureAwait(false);
 
 			case "mysql_old_password":
