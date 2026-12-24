@@ -316,6 +316,9 @@ internal sealed class FakeMySqlServerConnection
 				// the client now sends its real handshake response (sequence number 2), encrypted
 				handshakeResponse = await ReadPayloadAsync(sslStream, cancellationToken);
 
+				if (m_server.StallAfterHandshakeResponse)
+					await Task.Delay(Timeout.Infinite, cancellationToken);
+
 				if (m_server.AuthSwitchPluginName is { } authSwitchPluginName)
 				{
 					// request a switch to a different authentication method (sequence number 3) and read the client's response (sequence number 4)

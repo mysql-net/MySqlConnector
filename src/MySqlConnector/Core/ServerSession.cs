@@ -523,6 +523,10 @@ internal sealed partial class ServerSession : IServerCapabilities
 				}
 
 				await InitSslAsync(initialHandshake.ProtocolCapabilities, cs, connection, cs.TlsVersions, currentAuthenticationMethod == "mysql_native_password", ioBehavior, cancellationToken).ConfigureAwait(false);
+
+				// the TLS stream has a new byte handler, which needs the rest of the connection timeout
+				if (cs.ConnectionTimeout != 0)
+					m_payloadHandler.ByteHandler.RemainingTimeout = Math.Max(1, cs.ConnectionTimeoutMilliseconds - Utility.GetElapsedMilliseconds(startingTimestamp));
 			}
 
 			if (m_supportsConnectionAttributes && cs.ConnectionAttributes is null)
@@ -552,6 +556,8 @@ internal sealed partial class ServerSession : IServerCapabilities
 			// if server doesn't support the authentication fast path, it will send a new challenge
 			while (payload.HeaderByte == AuthenticationMethodSwitchRequestPayload.Signature)
 			{
+				// stop after the connection timeout, even if the server sends requests faster than they can be read
+				cancellationToken.ThrowIfCancellationRequested();
 				payload = await SwitchAuthenticationAsync(cs, password, payload, ioBehavior, cancellationToken).ConfigureAwait(false);
 			}
 
@@ -1834,6 +1840,10 @@ internal sealed partial class ServerSession : IServerCapabilities
 			}
 			else
 			{
+				// AuthenticateAsClient can't be cancelled, so apply the connection timeout to each read during the TLS handshake
+				var remainingTimeout = m_payloadHandler!.ByteHandler.RemainingTimeout;
+				if (remainingTimeout != Constants.InfiniteTimeout && m_stream!.CanTimeout)
+					m_stream.ReadTimeout = Math.Max(1, remainingTimeout);
 #if NET5_0_OR_GREATER
 				sslStream.AuthenticateAsClient(clientAuthenticationOptions);
 #else

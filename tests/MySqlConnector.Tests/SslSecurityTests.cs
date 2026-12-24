@@ -167,6 +167,37 @@ public class SslSecurityTests
 		}
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ConnectionTimeoutAppliesAfterTlsHandshake(bool isAsync)
+	{
+		// the connection timeout must still be in effect once the connection has been upgraded to TLS
+		using var certificate = CreateSelfSignedCertificate();
+		var server = new FakeMySqlServer
+		{
+			ServerCertificate = certificate,
+			StallAfterHandshakeResponse = true,
+		};
+		server.Start();
+		try
+		{
+			var csb = CreateConnectionStringBuilder(server, "S3cr3t-Pa55word!", deferCertificateValidation: false);
+			csb.SslMode = MySqlSslMode.Required;
+			csb.ConnectionTimeout = 2;
+			using var connection = new MySqlConnection(csb.ConnectionString);
+			var openTask = isAsync ? connection.OpenAsync(TestContext.Current.CancellationToken) : Task.Run(connection.Open, TestContext.Current.CancellationToken);
+			var finished = await Task.WhenAny(openTask, Task.Delay(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+			Assert.True(finished == openTask, "the connection timeout didn't expire");
+			var exception = await Assert.ThrowsAsync<MySqlException>(() => openTask);
+			Assert.Equal(MySqlErrorCode.UnableToConnectToHost, exception.ErrorCode);
+		}
+		finally
+		{
+			server.Stop();
+		}
+	}
+
 	private static MySqlConnectionStringBuilder CreateConnectionStringBuilder(FakeMySqlServer server, string password, bool deferCertificateValidation) =>
 		new()
 		{
