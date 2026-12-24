@@ -21,8 +21,10 @@ internal readonly struct ColumnCountPayload
 	public static ColumnCountPayload Create(ReadOnlySpan<byte> span, bool supportsOptionalMetadata)
 	{
 		var reader = new ByteArrayReader(span);
-		var columnCount = (int) reader.ReadLengthEncodedInteger();
+		var columnCount = reader.ReadLengthEncodedInteger();
+		if (columnCount > 65_535)
+			throw new FormatException("Result set has too many columns.");
 		var metadataFollows = !supportsOptionalMetadata || reader.BytesRemaining == 0 || reader.ReadByte() == 1;
-		return new ColumnCountPayload(columnCount, metadataFollows);
+		return new ColumnCountPayload((int) columnCount, metadataFollows);
 	}
 }

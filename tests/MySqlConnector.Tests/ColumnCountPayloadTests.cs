@@ -18,4 +18,11 @@ public class ColumnCountPayloadTests
 		Assert.Equal(expectedColumnCount, columnCountPayload.ColumnCount);
 		Assert.Equal(expectedMetadataFollows, columnCountPayload.MetadataFollows);
 	}
+
+	[Fact]
+	public void RejectsHugeColumnCountBeforeAllocating()
+	{
+		byte[] packet = [0xFD, 0x40, 0x42, 0x0F];
+		Assert.Throws<FormatException>(() => ColumnCountPayload.Create(packet, false));
+	}
 }
