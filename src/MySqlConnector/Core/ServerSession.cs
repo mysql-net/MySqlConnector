@@ -1645,14 +1645,8 @@ internal sealed partial class ServerSession : IServerCapabilities
 		X509Chain? caCertificateChain = null;
 		if (cs.CACertificateFile.Length != 0)
 		{
-			X509Chain? certificateChain = new()
-			{
-				ChainPolicy =
-				{
-					RevocationMode = X509RevocationMode.NoCheck,
-					VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority,
-				},
-			};
+			// (only used to hold the CA certificates, in its ExtraStore)
+			X509Chain? certificateChain = new();
 
 			try
 			{
@@ -1706,6 +1700,8 @@ internal sealed partial class ServerSession : IServerCapabilities
 			}
 		}
 
+		var checkCertificateRevocation = cs.SslMode == MySqlSslMode.VerifyFull && !cs.SkipCertificateRevocationCheck;
+
 		X509Certificate ValidateLocalCertificate(object lcbSender, string lcbTargetHost, X509CertificateCollection lcbLocalCertificates, X509Certificate? lcbRemoteCertificate, string[] lcbAcceptableIssuers) => lcbLocalCertificates[0];
 
 		bool ValidateRemoteCertificate(object rcbSender, X509Certificate? rcbCertificate, X509Chain? rcbChain, SslPolicyErrors rcbPolicyErrors)
@@ -1734,26 +1730,10 @@ internal sealed partial class ServerSession : IServerCapabilities
 			if ((rcbPolicyErrors & SslPolicyErrors.RemoteCertificateChainErrors) != 0 &&
 				rcbChain is not null &&
 				caCertificateChain is not null &&
-				caCertificateChain.Build(rcbChain.ChainElements[^1].Certificate) &&
-				caCertificateChain.ChainStatus.Length > 0)
+				rcbCertificate is X509Certificate2 serverCertificate &&
+				IsIssuedByCaCertificate(serverCertificate, rcbChain.ChainPolicy.ExtraStore, caCertificateChain.ChainPolicy.ExtraStore, checkCertificateRevocation))
 			{
-				// if the only error is an Untrusted Root Certificate, then check all provided SSL CA certificates to see if one is the root
-				if (caCertificateChain.ChainStatus[0].Status == X509ChainStatusFlags.UntrustedRoot)
-				{
-					var rootCertificate = caCertificateChain.ChainElements[^1].Certificate;
-					foreach (var sslCaCertificate in caCertificateChain.ChainPolicy.ExtraStore)
-					{
-#if NET7_0_OR_GREATER
-						if (rootCertificate.RawDataMemory.Span.SequenceEqual(sslCaCertificate.RawDataMemory.Span))
-#else
-						if (rootCertificate.RawData.AsSpan().SequenceEqual(sslCaCertificate.RawData))
-#endif
-						{
-							rcbPolicyErrors &= ~SslPolicyErrors.RemoteCertificateChainErrors;
-							break;
-						}
-					}
-				}
+				rcbPolicyErrors &= ~SslPolicyErrors.RemoteCertificateChainErrors;
 			}
 
 			if (cs.SslMode == MySqlSslMode.VerifyCA)
@@ -1802,8 +1782,6 @@ internal sealed partial class ServerSession : IServerCapabilities
 
 		var sslStream = clientCertificates is null ? new SslStream(m_stream!, false, validateRemoteCertificate) :
 			new SslStream(m_stream!, false, validateRemoteCertificate, ValidateLocalCertificate);
-
-		var checkCertificateRevocation = cs.SslMode == MySqlSslMode.VerifyFull && !cs.SkipCertificateRevocationCheck;
 
 		using (var initSsl = HandshakeResponse41Payload.CreateWithSsl(serverCapabilities, cs, m_compressionMethod, m_characterSet))
 			await SendReplyAsync(initSsl, ioBehavior, cancellationToken).ConfigureAwait(false);
@@ -1995,6 +1973,51 @@ internal sealed partial class ServerSession : IServerCapabilities
 		public string? TargetHost { get; set; }
 	}
 #endif
+
+	// Returns true if a valid chain can be built from 'certificate' to one of 'caCertificates' (which doesn't have to be trusted by the OS).
+	// 'serverCertificates' are the (untrusted) certificates sent by the server, which may include intermediate certificates.
+	internal static bool IsIssuedByCaCertificate(X509Certificate2 certificate, X509Certificate2Collection serverCertificates, X509Certificate2Collection caCertificates, bool checkRevocation)
+	{
+		using var chain = new X509Chain
+		{
+			ChainPolicy =
+			{
+				// reject a revoked certificate but (unlike SslStream) accept an unknown revocation status, because many private CAs don't publish a CRL
+				RevocationMode = checkRevocation ? X509RevocationMode.Online : X509RevocationMode.NoCheck,
+				VerificationFlags = X509VerificationFlags.IgnoreEndRevocationUnknown | X509VerificationFlags.IgnoreCertificateAuthorityRevocationUnknown | X509VerificationFlags.IgnoreRootRevocationUnknown,
+				ApplicationPolicy = { new Oid("1.3.6.1.5.5.7.3.1") }, // server authentication
+			},
+		};
+		chain.ChainPolicy.ExtraStore.AddRange(caCertificates);
+		chain.ChainPolicy.ExtraStore.AddRange(serverCertificates);
+
+#if NET5_0_OR_GREATER
+		chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+		chain.ChainPolicy.CustomTrustStore.AddRange(caCertificates);
+		return chain.Build(certificate);
+#else
+		// there is no custom trust store, so accept any root certificate then check that it is one of the CA certificates
+		chain.ChainPolicy.VerificationFlags |= X509VerificationFlags.AllowUnknownCertificateAuthority;
+		if (!chain.Build(certificate))
+			return false;
+
+		// PartialChain is also permitted by AllowUnknownCertificateAuthority (and an unknown revocation status is still reported)
+		foreach (var chainStatus in chain.ChainStatus)
+		{
+			if (chainStatus.Status is not (X509ChainStatusFlags.UntrustedRoot or X509ChainStatusFlags.RevocationStatusUnknown or X509ChainStatusFlags.OfflineRevocation))
+				return false;
+		}
+
+		var rootCertificate = chain.ChainElements[^1].Certificate;
+		foreach (var caCertificate in caCertificates)
+		{
+			if (rootCertificate.RawData.AsSpan().SequenceEqual(caCertificate.RawData))
+				return true;
+		}
+
+		return false;
+#endif
+	}
 
 	// Some servers are exposed through a proxy, which handles the initial handshake and gives the proxy's
 	// server version and thread ID. Detect this situation and return `true` if the real server's details should
