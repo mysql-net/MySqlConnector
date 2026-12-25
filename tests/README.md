@@ -9,7 +9,7 @@ The tests require a MySQL server. The simplest way to run one is with `init.ps1`
 
     ./tests/init.ps1
 
-This also configures the server with the TLS certificates in `.ci/server/certs`, so you can set `Data.PasswordlessUser` to `no_password`, `Data.SecondaryDatabase` to `testdb2`, and `Data.CertificatesPath` (see below), and remove `CachingSha2Password`, `QueryAttributes`, and `Sha256Password` from `Data.UnsupportedFeatures`.
+This also configures the server with the TLS certificates in `.ci/server/certs` (which expire in December 2036; `.ci/generate-certs.sh` creates new ones), so you can set `Data.PasswordlessUser` to `no_password`, `Data.SecondaryDatabase` to `testdb2`, and `Data.CertificatesPath` (see below), and remove `CachingSha2Password`, `QueryAttributes`, and `Sha256Password` from `Data.UnsupportedFeatures`.
 
 To test MariaDB, pass its image (and a different container name and port to run it alongside MySQL), then set `Data.UnsupportedFeatures` to the list for that version in `.github/workflows/ci.yml`:
 
