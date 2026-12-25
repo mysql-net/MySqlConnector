@@ -343,6 +343,7 @@ SELECT @'var' as R")]
 	[InlineData("SELECT 1 -- @param\n+ @param;", "SELECT 1 -- @param\n+ 123;")]
 	[InlineData("SELECT 1 # @param\n+ @param;", "SELECT 1 # @param\n+ 123;")]
 	[InlineData("SELECT /* @param */@param;", "SELECT /* @param */123;")]
+	[InlineData("SELECT /* @param **/@param;", "SELECT /* @param **/123;")]
 	[InlineData("SELECT 'a' -- @param\n, @param;", "SELECT 'a' -- @param\n, 123;")]
 	[InlineData("SELECT 'a' # @param\n, @param;", "SELECT 'a' # @param\n, 123;")]
 	public void ParametersNearComments(string sql, string expectedSql)

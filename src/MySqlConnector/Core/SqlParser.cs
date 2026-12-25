@@ -32,7 +32,8 @@ internal abstract class SqlParser(StatementPreparer preparer)
 			}
 			else if (state == State.CStyleCommentAsterisk)
 			{
-				state = ch == '/' ? beforeCommentState : State.CStyleComment;
+				if (ch != '*')
+					state = ch == '/' ? beforeCommentState : State.CStyleComment;
 			}
 			else if (state == State.SingleQuotedString)
 			{
