@@ -838,6 +838,41 @@ create table bulk_load_data_table(a int, time1 time, time2 time(3));", connectio
 	}
 
 	[Fact]
+	public void BulkCopyToBinaryColumnNeedingQuoting()
+	{
+		var dataTable = new DataTable()
+		{
+			Columns =
+			{
+				new DataColumn("id", typeof(int)),
+				new DataColumn("a`b", typeof(byte[])),
+			},
+		};
+		dataTable.Rows.Add(1, new byte[] { 1, 2, 3 });
+
+		using var connection = new MySqlConnection(GetLocalConnectionString());
+		connection.Open();
+		using (var cmd = new MySqlCommand("""
+			drop table if exists bulk_load_quoted_binary;
+			create table bulk_load_quoted_binary(id int, `a``b` blob);
+			""", connection))
+		{
+			cmd.ExecuteNonQuery();
+		}
+
+		var bulkCopy = new MySqlBulkCopy(connection)
+		{
+			DestinationTableName = "bulk_load_quoted_binary",
+		};
+		var result = bulkCopy.WriteToServer(dataTable);
+		Assert.Equal(1, result.RowsInserted);
+		Assert.Empty(result.Warnings);
+
+		using (var cmd = new MySqlCommand("select `a``b` from bulk_load_quoted_binary;", connection))
+			Assert.Equal(new byte[] { 1, 2, 3 }, cmd.ExecuteScalar());
+	}
+
+	[Fact]
 	public void BulkCopyDataTableWithLongBlob()
 	{
 		var dataTable = new DataTable()
