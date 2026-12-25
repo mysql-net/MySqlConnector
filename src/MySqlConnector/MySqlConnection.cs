@@ -665,9 +665,7 @@ public sealed class MySqlConnection : DbConnection, ICloneable
 		Log.ResettingConnection(m_logger, session.Id);
 		try
 		{
-			await session.SendAsync(ResetConnectionPayload.Instance, AsyncIOBehavior, cancellationToken).ConfigureAwait(false);
-			var payload = await session.ReceiveReplyAsync(AsyncIOBehavior, cancellationToken).ConfigureAwait(false);
-			OkPayload.Verify(payload.Span, session);
+			await session.ResetConnectionAsync(AsyncIOBehavior, cancellationToken).ConfigureAwait(false);
 			Log.ResetConnection(m_logger, session.Id);
 		}
 		catch (Exception ex)
