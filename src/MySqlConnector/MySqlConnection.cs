@@ -379,6 +379,7 @@ public sealed class MySqlConnection : DbConnection, ICloneable
 	{
 		var transaction = m_enlistedTransaction!.Transaction;
 		m_enlistedTransaction = null;
+		m_completedTransaction = transaction;
 
 		// find this connection in the list of connections associated with the transaction
 		bool? wasIdle = null;
@@ -403,6 +404,19 @@ public sealed class MySqlConnection : DbConnection, ICloneable
 			throw new InvalidOperationException("Didn't find transaction");
 		if (wasIdle.Value)
 			Close();
+	}
+
+	// Returns true if the System.Transactions.Transaction that this connection was enlisted in has completed (for example, a TransactionScope
+	// timed out and was rolled back) but is still the ambient transaction. A command must not be executed then, because it would no longer
+	// be part of the transaction that the caller expects it to be in.
+	internal bool IsInCompletedTransaction()
+	{
+		if (m_completedTransaction is not { } completedTransaction)
+			return false;
+		if (completedTransaction.Equals(System.Transactions.Transaction.Current))
+			return true;
+		m_completedTransaction = null;
+		return false;
 	}
 
 	// If there is an idle (i.e., no client has it open) MySqlConnection thats part of 'transaction',
@@ -1381,5 +1395,6 @@ public sealed class MySqlConnection : DbConnection, ICloneable
 	private SchemaProvider? m_schemaProvider;
 	private MySqlDataReader? m_activeReader;
 	private EnlistedTransactionBase? m_enlistedTransaction;
+	private System.Transactions.Transaction? m_completedTransaction;
 	private bool m_isReadingWarnings;
 }

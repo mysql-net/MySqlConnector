@@ -983,6 +983,33 @@ insert into transaction_scope_test(value) values('one'),('two'),('three');");
 		Assert.Empty(m_database.Connection.Query<int>("select value from transaction_scope_test for update;"));
 	}
 
+	[Theory]
+	[MemberData(nameof(ConnectionStrings))]
+	public void CommandFailsAfterTransactionTimeout(string connectionString)
+	{
+		m_database.Connection.Execute(@"drop table if exists transaction_scope_test;
+			create table transaction_scope_test(value integer not null);");
+
+		using (var transactionScope = new TransactionScope(TransactionScopeOption.Required, TimeSpan.FromSeconds(1)))
+		using (var conn = new MySqlConnection(AppConfig.ConnectionString + ";" + connectionString))
+		{
+			conn.Open();
+			conn.Execute("insert into transaction_scope_test(value) values(1);");
+
+			// wait for the transaction to time out, which rolls it back
+			using var completed = new ManualResetEventSlim();
+			var transaction = System.Transactions.Transaction.Current;
+			transaction.TransactionCompleted += (s, e) => completed.Set();
+			Assert.True(completed.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+			Assert.Equal(TransactionStatus.Aborted, transaction.TransactionInformation.Status);
+
+			// this statement must not be executed (and committed) outside the transaction
+			Assert.Throws<InvalidOperationException>(() => conn.Execute("insert into transaction_scope_test(value) values(2);"));
+		}
+
+		Assert.Empty(m_database.Connection.Query<int>("select value from transaction_scope_test;"));
+	}
+
 	[Fact]
 	public void ConnectionOpenedCallbackAutoEnlistInTransaction()
 	{

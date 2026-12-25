@@ -456,6 +456,8 @@ public sealed class MySqlCommand : DbCommand, IMySqlCommand, ICancellableCommand
 			exception = new InvalidOperationException("Connection property must be non-null.");
 		else if (Connection.State is not ConnectionState.Open and not ConnectionState.Connecting)
 			exception = new InvalidOperationException($"Connection must be Open; current state is {Connection.State}");
+		else if (Connection.IsInCompletedTransaction())
+			exception = new InvalidOperationException("The System.Transactions.Transaction that this connection was enlisted in has completed (for example, it timed out) but is still the current transaction; it must be disposed before this connection can be used.");
 		else if (!Connection.IgnoreCommandTransaction && Transaction != Connection.CurrentTransaction)
 			exception = new InvalidOperationException("The transaction associated with this command is not the connection's active transaction; see https://mysqlconnector.net/trans");
 		else if (string.IsNullOrWhiteSpace(CommandText))
