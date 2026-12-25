@@ -888,7 +888,7 @@ public sealed class MySqlConnectionStringBuilder : DbConnectionStringBuilder
 			var csb = new MySqlConnectionStringBuilder(connectionString);
 			foreach (string? key in Keys)
 			{
-				foreach (var passwordKey in MySqlConnectionStringOption.Password.Keys)
+				foreach (var passwordKey in (ReadOnlySpan<string>) [.. MySqlConnectionStringOption.Password.Keys, .. MySqlConnectionStringOption.CertificatePassword.Keys])
 				{
 					if (string.Equals(key, passwordKey, StringComparison.OrdinalIgnoreCase))
 						csb.Remove(key!);

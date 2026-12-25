@@ -934,6 +934,8 @@ public sealed class MySqlConnection : DbConnection, ICloneable
 		var shouldCopyPassword = newBuilder.Password.Length == 0 && (!newBuilder.PersistSecurityInfo || currentBuilder.PersistSecurityInfo);
 		if (shouldCopyPassword)
 			newBuilder.Password = currentBuilder.Password;
+		if (shouldCopyPassword && newBuilder.CertificatePassword.Length == 0 && currentBuilder.CertificatePassword.Length != 0 && newBuilder.CertificateFile == currentBuilder.CertificateFile)
+			newBuilder.CertificatePassword = currentBuilder.CertificatePassword;
 		var newConnectionString = newBuilder.ConnectionString;
 		var dataSource = newConnectionString == currentBuilder.ConnectionString ? m_dataSource : null;
 		return new MySqlConnection(this, dataSource, newConnectionString, m_hasBeenOpened && shouldCopyPassword && !currentBuilder.PersistSecurityInfo);

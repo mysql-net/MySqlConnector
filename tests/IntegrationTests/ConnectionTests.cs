@@ -225,6 +225,21 @@ public class ConnectionTests : IClassFixture<DatabaseFixture>
 		Assert.Equal(builder.ConnectionString, connection2.ConnectionString);
 	}
 
+	[Fact]
+	public void CloneWithUsesExistingCertificatePassword()
+	{
+		using var connection = new MySqlConnection(AppConfig.ConnectionString + ";Certificate File=client.pfx;Certificate Password=secret");
+		var newConnectionString = "user=root;server=example.com;database=test;Certificate File=client.pfx";
+		using var connection2 = connection.CloneWith(newConnectionString);
+
+		var builder = new MySqlConnectionStringBuilder(newConnectionString)
+		{
+			Password = AppConfig.CreateConnectionStringBuilder().Password,
+			CertificatePassword = "secret",
+		};
+		Assert.Equal(builder.ConnectionString, connection2.ConnectionString);
+	}
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]

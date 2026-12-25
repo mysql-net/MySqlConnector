@@ -140,6 +140,25 @@ public class ConnectSync : IClassFixture<DatabaseFixture>
 		}
 	}
 
+	[SkippableTheory(ConfigSettings.RequiresSsl)]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void PersistSecurityInfoCertificatePassword(bool persistSecurityInfo)
+	{
+		var csb = AppConfig.CreateConnectionStringBuilder();
+		csb.CertificateFile = Path.Combine(AppConfig.CertsPath, "ssl-client-pw-test.pfx");
+		csb.CertificatePassword = "test";
+		csb.PersistSecurityInfo = persistSecurityInfo;
+
+		using var connection = new MySqlConnection(csb.ConnectionString);
+		Assert.Equal(csb.ConnectionString, connection.ConnectionString);
+		connection.Open();
+		if (persistSecurityInfo)
+			Assert.Equal(csb.ConnectionString, connection.ConnectionString);
+		else
+			Assert.DoesNotContain("Certificate Password", connection.ConnectionString, StringComparison.OrdinalIgnoreCase);
+	}
+
 	[Fact]
 	public void State()
 	{
