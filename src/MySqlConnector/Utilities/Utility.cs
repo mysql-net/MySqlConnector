@@ -321,17 +321,26 @@ internal static class Utility
 			throw new FormatException("Couldn't read IQ");
 		data = data[bytesConsumed..];
 
+		// RSACryptoServiceProvider needs these values to be as long as the modulus (or half of it), so restore any leading zero bytes
+		var halfLength = (modulus.Length + 1) / 2;
 		return new RSAParameters
 		{
 			Modulus = modulus.ToArray(),
 			Exponent = exponent.ToArray(),
-			D = d.ToArray(),
-			P = p.ToArray(),
-			Q = q.ToArray(),
-			DP = dp.ToArray(),
-			DQ = dq.ToArray(),
-			InverseQ = iq.ToArray(),
+			D = PadLeft(d, modulus.Length),
+			P = PadLeft(p, halfLength),
+			Q = PadLeft(q, halfLength),
+			DP = PadLeft(dp, halfLength),
+			DQ = PadLeft(dq, halfLength),
+			InverseQ = PadLeft(iq, halfLength),
 		};
+	}
+
+	private static byte[] PadLeft(ReadOnlySpan<byte> number, int length)
+	{
+		var bytes = new byte[Math.Max(number.Length, length)];
+		number.CopyTo(bytes.AsSpan(bytes.Length - number.Length));
+		return bytes;
 	}
 #endif
 

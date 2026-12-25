@@ -127,6 +127,35 @@ public class UtilityTests
 		Assert.Equal(s_iq, parameters.InverseQ);
 	}
 
+#if !NET5_0_OR_GREATER
+	[Fact]
+	public void DecodePrivateKeyWithShortPrivateExponent()
+	{
+		// the private exponent of this 1024-bit key is 127 bytes long, but RSACryptoServiceProvider needs it to be as long as the modulus
+		var parameters = Utility.GetRsaParameters(c_privateKeyWithShortPrivateExponent);
+		Assert.Equal(128, parameters.Modulus.Length);
+		Assert.Equal(128, parameters.D.Length);
+		using var rsa = new RSACryptoServiceProvider();
+		rsa.ImportParameters(parameters);
+	}
+
+	private const string c_privateKeyWithShortPrivateExponent = @"-----BEGIN RSA PRIVATE KEY-----
+MIICWgIBAAKBgQCib4zULfnS5YWjz1VUbagHkuwIcHYb0M7oqlR8gxpeAPYmHkK8
+SLvnp6z63ufP8RCSIWs9xyBuxAT6zsgloiokI9UfAcLdPuuhPk4RuUl/u21NAnQ5
+v4KNnQZxYU/UoX5QDQqMnb72oTXJGJnEM9m9+ljvM7Hth5R+hYXXhaQOfQIDAQAB
+An9bXmPY9gOQnYqOmhFlbEkX+YzLMnc9Ljc0qJrdbuFl/yR2TI89WaxYofirJLdA
+QFkR2bp5BYk4xQoICkiK4qzQwcS8At/cj8U3kWSVajaUGfyo9nEoXRQprxVeRwSa
+yAHV0SnS2jaUSsI/gw//FFBXG7B02rkdaV4lgzbJZcYBAkEA07Z2EYsPv0xknKbG
+26K2vt4/JiiwEQVRKDM2IicECISTdchmh+FH6ndghkKpYZtuBSPNzGJ0CF5o3r0W
+qm0m2QJBAMRqOxuUeSrxaHl1PsNYkxf/emUAqD/YvqfxXGIHPy04pAO0kLlbIyYk
+jzOQ3h/qAsNgkjb9wF5abPmy41MbhkUCQFnDlB3uEzgt4L7Wq5v2Snt06dt5BuXA
+ll9wDzS9zCT8aTVYSbi1GPPdt6xVWVHMQAKn4psU51OhC9/c1l5eN0kCQBwItYsI
+NAsnDaxYSa8EE2qXcla8M0d5nizGTFNJiYDg1rgYq5dpJKkrCq1nfey8L8zHGddz
+fGN7MJarK7sO8KkCQQCFPzD4MbJYZCNAtXE/pFqUXlk4pihVDRJDAoyUR4a9I17v
+FJ1M4rrWr0W9kyY16NhHl+4rC1fyZniF/22pAdbM
+-----END RSA PRIVATE KEY-----";
+#endif
+
 	private const string c_publicKey = @"-----BEGIN PUBLIC KEY-----
 MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwmlDX62hQAQNvSJZ/HAO
 UjCbAiEPQquEyPpxjqDxyx1fVxL93U1au50xGk4sad4OH+GSZCChqj3kvwJhXc52
