@@ -176,6 +176,13 @@ param4 INTEGER(3)
 		};
 	}
 
+	[Fact]
+	public void ParseParameterNameContainingComma()
+	{
+		// a comma in a quoted name is not supported (the list is split at it), but it must not take exponential time to find that out
+		Assert.Throws<MySqlException>(() => CachedProcedure.ParseParameters("`" + new string('a', 50) + ",b` INT", MySqlGuidFormat.Default));
+	}
+
 	[Theory]
 	[InlineData("INT", "INT", false, 0)]
 	[InlineData("INTEGER", "INT", false, 0)]
