@@ -81,6 +81,9 @@ public sealed class FakeMySqlServer
 	// When set, COM_INIT_DB for this database name fails with ER_BAD_DB_ERROR (as though the database had been dropped).
 	public string UnknownDatabase { get; set; }
 
+	// When true, SET SESSION TRANSACTION ISOLATION LEVEL fails (as it does on a server that doesn't support the requested level).
+	public bool RejectIsolationLevel { get; set; }
+
 	// When true, KILL QUERY fails with ER_KILL_DENIED_ERROR, as it does while the query is running inside a
 	// SQL SECURITY DEFINER stored routine created by a different user.
 	public bool DenyKillQuery { get; set; }

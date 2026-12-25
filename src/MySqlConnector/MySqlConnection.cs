@@ -162,7 +162,23 @@ public sealed class MySqlConnection : DbConnection, ICloneable
 			await m_session.SendRawAsync(startTransactionPayload, ioBehavior, cancellationToken).ConfigureAwait(false);
 
 			// read the two OK replies
-			var payload = await m_session.ReceiveReplyAsync(1, ioBehavior, cancellationToken).ConfigureAwait(false);
+			Protocol.PayloadData payload;
+			try
+			{
+				payload = await m_session.ReceiveReplyAsync(1, ioBehavior, cancellationToken).ConfigureAwait(false);
+			}
+			catch (MySqlException) when (m_session.IsConnected)
+			{
+				// the server will still reply to the second statement; read that now so that it isn't taken as the response to the next command
+				try
+				{
+					await m_session.ReceiveReplyAsync(1, ioBehavior, cancellationToken).ConfigureAwait(false);
+				}
+				catch (MySqlException) when (m_session.IsConnected)
+				{
+				}
+				throw;
+			}
 			OkPayload.Verify(payload.Span, m_session);
 
 			payload = await m_session.ReceiveReplyAsync(1, ioBehavior, cancellationToken).ConfigureAwait(false);

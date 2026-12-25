@@ -127,7 +127,10 @@ internal sealed class FakeMySqlServerConnection
 							}
 							else if (Regex.IsMatch(query, @"^set session transaction isolation level (read uncommitted|read committed|repeatable read|serializable);$", RegexOptions.IgnoreCase))
 							{
-								await SendAsync(stream, 1, WriteOk);
+								if (m_server.RejectIsolationLevel)
+									await SendAsync(stream, 1, x => WriteError(x, "The isolation level is not supported"));
+								else
+									await SendAsync(stream, 1, WriteOk);
 							}
 							else if (Regex.IsMatch(query, @"^start transaction(?: with consistent snapshot)?(?:, read (?:write|only)| read (?:write|only))?;$", RegexOptions.IgnoreCase))
 							{

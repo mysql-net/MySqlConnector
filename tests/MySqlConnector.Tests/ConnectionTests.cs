@@ -541,6 +541,19 @@ public class ConnectionTests : IDisposable
 	}
 
 	[Fact]
+	public void BeginTransactionReadsBothRepliesAfterError()
+	{
+		m_server.RejectIsolationLevel = true;
+		using var connection = new MySqlConnection(m_csb.ConnectionString);
+		connection.Open();
+		Assert.Throws<MySqlException>(() => connection.BeginTransaction());
+
+		// the server's reply to "start transaction" must not be read as the response to this command
+		using var command = new MySqlCommand("SELECT 1;", connection);
+		Assert.Equal(1, Convert.ToInt32(command.ExecuteScalar()));
+	}
+
+	[Fact]
 	public async Task ResetServerConnectionWhileOpen()
 	{
 		var csb = new MySqlConnectionStringBuilder(m_csb.ConnectionString)
