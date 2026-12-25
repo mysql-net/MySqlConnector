@@ -113,6 +113,12 @@ public sealed class MySqlDataSource : DbDataSource
 	/// </summary>
 	public override string ConnectionString => m_connectionString;
 
+	/// <summary>
+	/// Gets the name of this <see cref="MySqlDataSource"/>, or <c>null</c> if it wasn't given one.
+	/// </summary>
+	/// <remarks>The name is set by <see cref="MySqlDataSourceBuilder.UseName"/>.</remarks>
+	public string? Name { get; }
+
 #pragma warning disable CA1044 // Properties should not be write only
 	/// <summary>
 	/// Sets the password that will be used by the next <see cref="MySqlConnection"/> created from this <see cref="MySqlDataSource"/>.
@@ -244,8 +250,6 @@ public sealed class MySqlDataSource : DbDataSource
 	internal MySqlConnectorLoggingConfiguration LoggingConfiguration { get; }
 
 	internal MySqlConnectorTracingOptions TracingOptions { get; }
-
-	internal string? Name { get; }
 
 	internal Func<int, string>? KillQueryStatement { get; }
 
