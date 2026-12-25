@@ -569,6 +569,29 @@ SELECT @'var' as R")]
 		Assert.Equal(Enumerable.Repeat("@param", parameterCount), statement.ParameterNames);
 	}
 
+	[Fact]
+	public void FormatLongValuesAtEndOfBuffer()
+	{
+		(object Value, string Expected)[] values =
+		[
+			(-1.23915584E+30f, "-1.23915584E+30"),
+			(TimeSpan.FromHours(1000), "time '1000:00:00.000000'"),
+		];
+		foreach (var (value, expected) in values)
+		{
+			// format the value with each (small) amount of space left in the buffer
+			for (var remaining = 0; remaining <= 32; remaining++)
+			{
+				var writer = new ByteBufferWriter();
+				var prefixLength = writer.GetSpan().Length - remaining;
+				writer.Advance(prefixLength);
+				new MySqlParameter { Value = value }.AppendSqlString(writer, StatementPreparerOptions.None);
+				using var payload = writer.ToPayloadData();
+				Assert.Equal(expected, Encoding.UTF8.GetString(payload.Span[prefixLength..]));
+			}
+		}
+	}
+
 	private static string GetParsedSql(string input, MySqlParameterCollection parameters = null, StatementPreparerOptions options = StatementPreparerOptions.None)
 	{
 		var preparer = new StatementPreparer(input, parameters ?? [], options);

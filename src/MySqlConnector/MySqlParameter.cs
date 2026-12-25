@@ -325,7 +325,7 @@ public sealed class MySqlParameter : DbParameter, IDbDataParameter, ICloneable
 		else if (Value is float floatValue)
 		{
 #if NET8_0_OR_GREATER
-			floatValue.TryFormat(writer.GetSpan(14), out var bytesWritten, "R", CultureInfo.InvariantCulture);
+			floatValue.TryFormat(writer.GetSpan(15), out var bytesWritten, "R", CultureInfo.InvariantCulture);
 			writer.Advance(bytesWritten);
 #else
 			// NOTE: Utf8Formatter doesn't support "R"
@@ -416,7 +416,7 @@ public sealed class MySqlParameter : DbParameter, IDbDataParameter, ICloneable
 				ts = TimeSpan.FromTicks(-ts.Ticks);
 			}
 #if NET8_0_OR_GREATER
-			Utf8.TryWrite(writer.GetSpan(17), CultureInfo.InvariantCulture, $"{ts.Days * 24 + ts.Hours}:{ts:mm':'ss'.'ffffff}'", out var bytesWritten);
+			Utf8.TryWrite(writer.GetSpan(24), CultureInfo.InvariantCulture, $"{ts.Days * 24 + ts.Hours}:{ts:mm':'ss'.'ffffff}'", out var bytesWritten);
 			writer.Advance(bytesWritten);
 #else
 			var str = FormattableString.Invariant($"{ts.Days * 24 + ts.Hours}:{ts:mm':'ss'.'ffffff}'");
