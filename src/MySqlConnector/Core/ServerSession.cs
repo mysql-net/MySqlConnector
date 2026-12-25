@@ -1945,14 +1945,14 @@ internal sealed partial class ServerSession : IServerCapabilities
 				RSA rsa;
 				try
 				{
-					// SslStream on Windows needs a KeyContainerName to be set
+					// SslStream on Windows needs a KeyContainerName to be set; the container is deleted when m_rsaCryptoServiceProvider is disposed
 					var csp = new CspParameters
 					{
 						KeyContainerName = Guid.NewGuid().ToString(),
 					};
-					rsa = new RSACryptoServiceProvider(csp)
+					rsa = m_rsaCryptoServiceProvider = new RSACryptoServiceProvider(csp)
 					{
-						PersistKeyInCsp = true,
+						PersistKeyInCsp = false,
 					};
 				}
 				catch (PlatformNotSupportedException)
@@ -2110,6 +2110,7 @@ internal sealed partial class ServerSession : IServerCapabilities
 		SafeDispose(ref m_tcpClient);
 		SafeDispose(ref m_socket);
 		Utility.Dispose(ref m_clientCertificate);
+		Utility.Dispose(ref m_rsaCryptoServiceProvider);
 		m_activityTags.Clear();
 	}
 
@@ -2379,6 +2380,7 @@ internal sealed partial class ServerSession : IServerCapabilities
 	private Stream? m_stream;
 	private SslStream? m_sslStream;
 	private X509Certificate2? m_clientCertificate;
+	private RSACryptoServiceProvider? m_rsaCryptoServiceProvider;
 	private IPayloadHandler? m_payloadHandler;
 	private CompressionMethod m_compressionMethod;
 	private bool m_isSecureConnection;
