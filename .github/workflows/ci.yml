@@ -255,3 +255,51 @@ jobs:
       - name: Check results
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: exit 1
+
+  sign-packages:
+    name: Sign packages
+    # without a status check function, this job is skipped when a job that ci-passed needs (e.g., component-detection) is skipped
+    if: ${{ !cancelled() && needs.ci-passed.result == 'success' && github.event_name == 'push' }}
+    needs: ci-passed
+    runs-on: windows-latest
+    timeout-minutes: 20
+    environment:
+      name: release
+      deployment: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up .NET
+        uses: $/.github/actions/setup-dotnet
+
+      - name: Download packages
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: packages
+          path: artifacts/packages
+
+      - name: Log in to Azure
+        uses: azure/login@v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign packages
+        shell: pwsh
+        env:
+          ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          CERTIFICATE_PROFILE: ${{ vars.ARTIFACT_SIGNING_CERTIFICATE_PROFILE }}
+        run: ./.ci/sign-packages.ps1 -PackagesPath artifacts/packages -Endpoint $env:ENDPOINT -Account $env:ACCOUNT -CertificateProfile $env:CERTIFICATE_PROFILE
+
+      - name: Upload signed packages
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: signed-packages
+          path: artifacts/packages/*.nupkg
+          if-no-files-found: error
