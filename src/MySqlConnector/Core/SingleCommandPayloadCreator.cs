@@ -299,11 +299,11 @@ internal sealed class SingleCommandPayloadCreator : ICommandPayloadCreator
 
 		for (var index = 0; index < parameters.Length; index++)
 		{
-			// override explicit MySqlDbType with inferred type from the Value
+			// override explicit MySqlDbType with inferred type from the Value (except for an enum that MySqlParameter.AppendBinary will write as a string)
 			var parameter = parameters[index];
 			var mySqlDbType = parameter.MySqlDbType;
 			var typeMapping = (parameter.Value is null || parameter.Value == DBNull.Value) ? null : TypeMapper.Instance.GetDbTypeMapping(parameter.Value.GetType());
-			if (typeMapping is not null)
+			if (typeMapping is not null && !(parameter.Value is Enum && parameter.HasSetDbType && mySqlDbType is MySqlDbType.String or MySqlDbType.VarChar))
 				mySqlDbType = typeMapping.MySqlDbType;
 
 			// MYSQL_TYPE_STRING is required for W3C trace propagation attributes: https://github.com/mysql/mysql-server/blob/9.7/components/telemetry/tm_propagation.cc#L72-L74

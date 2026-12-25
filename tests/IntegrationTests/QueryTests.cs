@@ -1177,6 +1177,28 @@ insert into bug_1384 values('CreateNew', 1, 1), ('OpenOrCreate', 4, 4);
 		Assert.False(reader.Read());
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void QueryEnumWithMySqlDbTypeVarChar(bool prepare)
+	{
+		using var command = new MySqlCommand("select @enum, @text;", m_database.Connection)
+		{
+			Parameters =
+			{
+				new MySqlParameter("@enum", MySqlDbType.VarChar) { Value = FileMode.OpenOrCreate },
+				new MySqlParameter("@text", "test"),
+			},
+		};
+		if (prepare)
+			command.Prepare();
+
+		using var reader = command.ExecuteReader();
+		Assert.True(reader.Read());
+		Assert.Equal("OpenOrCreate", reader.GetValue(0));
+		Assert.Equal("test", reader.GetValue(1));
+	}
+
 	[Fact]
 	public void ReturnDerivedTypes()
 	{
