@@ -1,4 +1,6 @@
 using System.Transactions;
+using MySqlConnector.Protocol;
+using MySqlConnector.Tests.Fakes;
 
 namespace MySqlConnector.Tests;
 
@@ -143,7 +145,12 @@ public class ConnectionTests : IDisposable
 	[Fact]
 	public void AuthPluginNameNotNullTerminated()
 	{
-		m_server.SuppressAuthPluginNameTerminatingNull = true;
+		m_server.HandshakeHandler = async (conn, token) =>
+		{
+			await conn.SendAsync(conn.CreateInitialHandshake(nullTerminateAuthPluginName: false), token);
+			await conn.ReadHandshakeResponseAsync(token);
+			await conn.SendAsync(ServerPayload.Ok(), token);
+		};
 		using var connection = new MySqlConnection(m_csb.ConnectionString);
 		connection.Open();
 		Assert.Equal(ConnectionState.Open, connection.State);
@@ -152,7 +159,13 @@ public class ConnectionTests : IDisposable
 	[Fact]
 	public void IncompleteServerHandshake()
 	{
-		m_server.SendIncompletePostHandshakeResponse = true;
+		m_server.HandshakeHandler = async (conn, token) =>
+		{
+			await conn.SendAsync(conn.CreateInitialHandshake(), token);
+			await conn.ReadHandshakeResponseAsync(token);
+			await conn.SendRawAsync([1, 0, 0, 2], token); // the header of a one-byte packet, without its payload
+			conn.Disconnect();
+		};
 		using var connection = new MySqlConnection(m_csb.ConnectionString);
 		Assert.Throws<MySqlException>(() => connection.Open());
 	}
@@ -235,7 +248,8 @@ public class ConnectionTests : IDisposable
 		connection.Close();
 
 		m_server.ClearReceivedCommands();
-		m_server.PipelinedResetCommandCount = pipelining ? 3 : 0;
+		if (pipelining)
+			ExpectPipelinedReset(commandCount: 3);
 		connection.Open();
 		Assert.Equal(serverThread, connection.ServerThread);
 		Assert.Equal("db1", connection.Database);
@@ -308,7 +322,8 @@ public class ConnectionTests : IDisposable
 		await connection.CloseAsync();
 
 		m_server.ClearReceivedCommands();
-		m_server.PipelinedResetCommandCount = pipelining ? 3 : 0;
+		if (pipelining)
+			ExpectPipelinedReset(commandCount: 3);
 		await connection.OpenAsync(TestContext.Current.CancellationToken);
 		Assert.Equal(serverThread, connection.ServerThread);
 		Assert.Equal("db1", connection.Database);
@@ -338,7 +353,8 @@ public class ConnectionTests : IDisposable
 		connection.Close();
 
 		m_server.ClearReceivedCommands();
-		m_server.PipelinedResetCommandCount = connectionReset && pipelining ? 3 : 0;
+		if (connectionReset && pipelining)
+			ExpectPipelinedReset(commandCount: 3);
 		connection.Open();
 		Assert.Equal(serverThread, connection.ServerThread);
 		Assert.Equal("db1", connection.Database);
@@ -373,7 +389,8 @@ public class ConnectionTests : IDisposable
 		connection.Close();
 
 		m_server.ClearReceivedCommands();
-		m_server.PipelinedResetCommandCount = pipelining ? 3 : 0;
+		if (pipelining)
+			ExpectPipelinedReset(commandCount: 3);
 		connection.Open();
 		Assert.Equal(database, connection.Database);
 		Assert.Equal(["ResetConnection", "Query SET NAMES utf8mb4;", "InitDatabase " + database], m_server.ReceivedCommands);
@@ -445,13 +462,14 @@ public class ConnectionTests : IDisposable
 		connection.Close();
 
 		// as when COM_CHANGE_USER fails, the error is thrown from Open
-		m_server.UnknownDatabase = "db1";
+		m_server.AddCommandHandler(CommandKind.InitDatabase, (conn, token) =>
+			conn.SendAsync(ServerPayload.Error("Unknown database 'db1'", MySqlErrorCode.UnknownDatabase), token));
 		var ex = Assert.Throws<MySqlException>(connection.Open);
 		Assert.Equal(MySqlErrorCode.UnknownDatabase, ex.ErrorCode);
 		Assert.Equal(ConnectionState.Closed, connection.State);
 
 		// the session that couldn't be reset was discarded
-		m_server.UnknownDatabase = null;
+		m_server.ClearHandlers();
 		connection.Open();
 		Assert.NotEqual(serverThread, connection.ServerThread);
 		Assert.Equal("db1", connection.Database);
@@ -460,6 +478,11 @@ public class ConnectionTests : IDisposable
 	[Fact]
 	public void ReadInfinity()
 	{
+		m_server.AddQueryHandler("^select infinity$", (conn, _, token) => conn.SendAsync(
+			ServerPayload.ResultSet(
+				[ServerPayload.ColumnDefinition("F", ColumnType.Float, decimals: 0x1F), ServerPayload.ColumnDefinition("D", ColumnType.Double, decimals: 0x1F)],
+				[["nan", "nan"], ["inf", "inf"], ["-inf", "-inf"]]),
+			token));
 		using var connection = new MySqlConnection(m_csb.ConnectionString);
 		connection.Open();
 		using var command = new MySqlCommand("select infinity", connection);
@@ -479,6 +502,12 @@ public class ConnectionTests : IDisposable
 	[Fact]
 	public void ReplaceActiveReader()
 	{
+		m_server.AddQueryHandler("^select disconnect$", async (conn, _, token) =>
+		{
+			// the connection is closed after the first row, before the EOF that ends the result set
+			await conn.SendAsync([[1], ServerPayload.ColumnDefinition("A", ColumnType.Long, decimals: 0x1F), ServerPayload.Eof(), ServerPayload.Row("1")], token);
+			conn.Disconnect();
+		});
 		var connection = new MySqlConnection(m_csb.ConnectionString);
 		connection.Open();
 		using (var command = connection.CreateCommand())
@@ -543,7 +572,8 @@ public class ConnectionTests : IDisposable
 	[Fact]
 	public void BeginTransactionReadsBothRepliesAfterError()
 	{
-		m_server.RejectIsolationLevel = true;
+		m_server.AddQueryHandler("^set session transaction isolation level", (conn, _, token) =>
+			conn.SendAsync(ServerPayload.Error("The isolation level is not supported"), token));
 		using var connection = new MySqlConnection(m_csb.ConnectionString);
 		connection.Open();
 		Assert.Throws<MySqlException>(() => connection.BeginTransaction());
@@ -556,7 +586,8 @@ public class ConnectionTests : IDisposable
 	[Fact]
 	public void InfoMessageWhenShowWarningsReportsWarnings()
 	{
-		m_server.ReportsWarnings = true;
+		// every query (including SHOW WARNINGS) is answered with an OK packet that reports a warning
+		m_server.AddCommandHandler(CommandKind.Query, (conn, token) => conn.SendAsync(ServerPayload.Ok(warningCount: 1), token));
 		using var connection = new MySqlConnection(m_csb.ConnectionString);
 		connection.Open();
 		var infoMessageCount = 0;
@@ -662,6 +693,8 @@ public class ConnectionTests : IDisposable
 	[InlineData(true, "Query XA ROLLBACK ")]
 	public void SessionIsNotReusedWhenServerRejectsEnlistedTransactionRollback(bool useXaTransactions, string rollbackCommand)
 	{
+		m_server.AddQueryHandler("^(rollback;$|XA ROLLBACK )", (conn, _, token) => conn.SendAsync(ServerPayload.Error("Rollback rejected"), token));
+
 		m_csb.UseXaTransactions = useXaTransactions;
 		using var transaction = new CommittableTransaction();
 		using var connection = new MySqlConnection(m_csb.ConnectionString);
@@ -672,7 +705,6 @@ public class ConnectionTests : IDisposable
 		// the session stays open, without a client using it, until the transaction ends
 		connection.Close();
 
-		// FakeMySqlServer responds to this command with an error
 		transaction.Rollback();
 		Assert.Contains(m_server.ReceivedCommands, x => x.StartsWith(rollbackCommand, StringComparison.Ordinal));
 
@@ -683,6 +715,8 @@ public class ConnectionTests : IDisposable
 	[Fact]
 	public void CommitIsAbortedWhenServerRejectsRollbackOfPreparedXaTransaction()
 	{
+		m_server.AddQueryHandler("^XA ROLLBACK ", (conn, _, token) => conn.SendAsync(ServerPayload.Error("Rollback rejected"), token));
+
 		m_csb.UseXaTransactions = true;
 		using var connection = new MySqlConnection(m_csb.ConnectionString);
 		connection.Open();
@@ -690,10 +724,23 @@ public class ConnectionTests : IDisposable
 		connection.EnlistTransaction(transaction);
 		transaction.EnlistVolatile(new UnpreparableEnlistment(), EnlistmentOptions.None);
 
-		// FakeMySqlServer responds to XA ROLLBACK with an error
 		Assert.Throws<TransactionAbortedException>(transaction.Commit);
 		Assert.Equal(["XA START", "XA END", "XA PREPARE", "XA ROLLBACK"],
 			m_server.ReceivedCommands.Where(x => x.StartsWith("Query XA ", StringComparison.Ordinal)).Select(x => x.Substring(6, x.IndexOf('\'') - 7)));
+	}
+
+	// For the next reset, wait for this many commands before replying to prove pipelining.
+	private void ExpectPipelinedReset(int commandCount)
+	{
+		var isNextReset = true;
+		m_server.AddCommandHandler(CommandKind.ResetConnection, async (conn, token) =>
+		{
+			// Withhold the first reply until the entire batch arrives. TCP read boundaries do not identify client writes.
+			if (isNextReset)
+				await conn.ReadPipelinedCommandsAsync(commandCount - 1, token);
+			isNextReset = false;
+			await conn.SendAsync(ServerPayload.Ok(), token);
+		});
 	}
 
 	// Votes to roll back after the enlistments before it have prepared.

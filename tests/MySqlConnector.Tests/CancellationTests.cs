@@ -1,5 +1,8 @@
 using System.Collections.Concurrent;
 using System.Net.Sockets;
+using System.Text.RegularExpressions;
+using MySqlConnector.Protocol;
+using MySqlConnector.Tests.Fakes;
 
 namespace MySqlConnector.Tests;
 
@@ -8,6 +11,7 @@ public class CancellationTests : IDisposable
 	public CancellationTests()
 	{
 		m_server = new();
+		m_server.AddQueryHandler(@"^SELECT ([0-9]+), ([0-9]+), ([0-9-]+), ([0-9]+)(;|$)", HandleCancellableQueryAsync);
 		m_server.Start();
 
 		m_csb = new()
@@ -264,11 +268,8 @@ public class CancellationTests : IDisposable
 
 	public class CancelWithCommandTimeoutWithKillQueryStatement : CancellationTests
 	{
-		public CancelWithCommandTimeoutWithKillQueryStatement()
-		{
-			m_server.DenyKillQuery = true;
-			m_server.KillQueryProcedure = "mysql.rds_kill_query";
-		}
+		public CancelWithCommandTimeoutWithKillQueryStatement() =>
+			RequireKillQueryProcedure("mysql.rds_kill_query");
 
 		[SkipCITheory]
 		[MemberData(nameof(GetSyncMethodStepsSample))]
@@ -309,11 +310,8 @@ public class CancellationTests : IDisposable
 
 	public class CancelWithCancelWithKillQueryStatement : CancellationTests
 	{
-		public CancelWithCancelWithKillQueryStatement()
-		{
-			m_server.DenyKillQuery = true;
-			m_server.KillQueryProcedure = "mysql.rds_kill_query";
-		}
+		public CancelWithCancelWithKillQueryStatement() =>
+			RequireKillQueryProcedure("mysql.rds_kill_query");
 
 		[SkipCITheory]
 		[MemberData(nameof(GetSyncMethodStepsSample))]
@@ -348,11 +346,8 @@ public class CancellationTests : IDisposable
 
 	public class CancelExecuteXAsyncWithCancellationTokenWithKillQueryStatement : CancellationTests
 	{
-		public CancelExecuteXAsyncWithCancellationTokenWithKillQueryStatement()
-		{
-			m_server.DenyKillQuery = true;
-			m_server.KillQueryProcedure = "mysql.rds_kill_query";
-		}
+		public CancelExecuteXAsyncWithCancellationTokenWithKillQueryStatement() =>
+			RequireKillQueryProcedure("mysql.rds_kill_query");
 
 		[SkipCITheory]
 		[MemberData(nameof(GetAsyncMethodStepsSample))]
@@ -372,12 +367,9 @@ public class CancellationTests : IDisposable
 
 	public class CancelWithCommandTimeoutWithCustomKillQueryProcedure : CancellationTests
 	{
-		public CancelWithCommandTimeoutWithCustomKillQueryProcedure()
-		{
+		public CancelWithCommandTimeoutWithCustomKillQueryProcedure() =>
 			// e.g., a SQL SECURITY DEFINER procedure, created by a user with CONNECTION_ADMIN, that executes KILL QUERY
-			m_server.DenyKillQuery = true;
-			m_server.KillQueryProcedure = "admin.kill_query";
-		}
+			RequireKillQueryProcedure("admin.kill_query");
 
 		[SkipCITheory]
 		[MemberData(nameof(GetSyncMethodStepsSample))]
@@ -395,11 +387,8 @@ public class CancellationTests : IDisposable
 
 	public class CancelWithCommandTimeoutWhenKillQueryIsDenied : CancellationTests
 	{
-		public CancelWithCommandTimeoutWhenKillQueryIsDenied()
-		{
-			m_server.DenyKillQuery = true;
-			m_server.KillQueryProcedure = "mysql.rds_kill_query";
-		}
+		public CancelWithCommandTimeoutWhenKillQueryIsDenied() =>
+			RequireKillQueryProcedure("mysql.rds_kill_query");
 
 		[SkipCITheory]
 		[MemberData(nameof(GetSyncMethodStepsSample))]
@@ -494,7 +483,11 @@ public class CancellationTests : IDisposable
 			// the connection that's opened to cancel the query can't parse the server's handshake; that exception isn't thrown from Cancel() or
 			// from the command timeout timer (where it would be unhandled), so the connection is closed when CancellationTimeout expires
 			using var connection = OpenConnection();
-			m_server.SendInvalidInitialHandshake = true;
+			m_server.HandshakeHandler = async (conn, token) =>
+			{
+				await conn.SendAsync([9], token); // unsupported protocol version
+				conn.Disconnect();
+			};
 			using var command = new MySqlCommand("SELECT 0, 10000, 1, 0;", connection) { CommandTimeout = 1 };
 			var task = CancelAfterAsync(command, 500);
 			var ex = Assert.Throws<MySqlException>(() => command.ExecuteScalar());
@@ -536,6 +529,70 @@ public class CancellationTests : IDisposable
 		new MySqlDataSourceBuilder(m_csb.ConnectionString)
 			.UseKillQueryStatement(id => $"CALL {killQueryProcedure}({id})")
 			.Build();
+
+	// Makes KILL QUERY fail with ER_KILL_DENIED_ERROR (as it does while the query is running inside a SQL SECURITY DEFINER stored routine
+	// created by a different user) and provides a stored procedure (e.g., Amazon RDS's mysql.rds_kill_query) that takes a connection ID
+	// and kills its query.
+	private void RequireKillQueryProcedure(string killQueryProcedure)
+	{
+		m_server.AddQueryHandler(@"^KILL QUERY ([0-9]+)(;|$)", (conn, match, token) =>
+			conn.SendAsync(ServerPayload.Error($"You are not owner of thread {match.Groups[1].Value}", MySqlErrorCode.KillDenied), token));
+		m_server.AddQueryHandler($@"^CALL {Regex.Escape(killQueryProcedure)}\(([0-9]+)\)(;|$)", async (conn, match, token) =>
+		{
+			m_server.CancelQuery(int.Parse(match.Groups[1].Value));
+			await conn.SendAsync(ServerPayload.Ok(), token);
+		});
+	}
+
+	// Handles "SELECT {value}, {delay}, {pauseStep}, {flags}" by sending two result sets (as 12 packets), pausing for {delay} milliseconds before
+	// packet {pauseStep} (or before every packet if it's -1); this lets a query be cancelled at each point in the server's response.
+	private static async Task HandleCancellableQueryAsync(FakeMySqlServerConnection connection, Match match, CancellationToken token)
+	{
+		var number = match.Groups[1].Value;
+		var delay = int.Parse(match.Groups[2].Value);
+		var pauseStep = int.Parse(match.Groups[3].Value);
+		var flags = int.Parse(match.Groups[4].Value);
+		var ignoreCancellation = (flags & 1) == 1;
+		var bufferOutput = (flags & 2) == 2;
+
+		var column = ServerPayload.ColumnDefinition("_", ColumnType.Long, ColumnFlags.NotNull | ColumnFlags.Binary);
+
+		// the error at index 0 is sent instead of the next packet if the query is cancelled
+		byte[][] packets =
+		[
+			ServerPayload.Error("Query execution was interrupted", MySqlErrorCode.QueryInterrupted, "70100"),
+			.. ServerPayload.ResultSet([column], [[number], ["-1"], ["-1"]], moreResults: true),
+			.. ServerPayload.ResultSet([column], [["-1"]]),
+		];
+
+		// returns true if the query was cancelled during the delay
+		async Task<bool> PauseAsync()
+		{
+			if (!ignoreCancellation)
+				return await connection.WaitForQueryCanceledAsync(delay, token);
+			await Task.Delay(delay, token);
+			return false;
+		}
+
+		if (bufferOutput)
+		{
+			// if 'bufferOutput' is set, perform the delay immediately then send all the output afterwards, as though it were buffered on the server
+			var queryInterrupted = await PauseAsync();
+			for (var step = 1; step < pauseStep; step++)
+				await connection.SendAsync(packets[step], token);
+			await connection.SendAsync(packets[queryInterrupted ? 0 : pauseStep], token);
+		}
+		else
+		{
+			var queryInterrupted = false;
+			for (var step = 1; step < packets.Length && !queryInterrupted; step++)
+			{
+				if (pauseStep == step || pauseStep == -1)
+					queryInterrupted = await PauseAsync();
+				await connection.SendAsync(packets[queryInterrupted ? 0 : step], token);
+			}
+		}
+	}
 
 	private static Task CancelAfterAsync(MySqlCommand command, int milliseconds) =>
 		Task.Run(async () =>

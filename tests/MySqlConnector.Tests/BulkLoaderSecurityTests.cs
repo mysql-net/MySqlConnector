@@ -1,3 +1,5 @@
+using MySqlConnector.Tests.Fakes;
+
 namespace MySqlConnector.Tests;
 
 public class BulkLoaderSecurityTests
@@ -5,11 +7,12 @@ public class BulkLoaderSecurityTests
 	[Fact]
 	public async Task QuotesStringsWithNoBackslashEscapes()
 	{
-		using var server = new FakeServerScope();
+		using var server = new FakeMySqlServer();
+		server.Start();
 		var csb = new MySqlConnectionStringBuilder
 		{
 			Server = "localhost",
-			Port = (uint) server.Server.Port,
+			Port = (uint) server.Port,
 			NoBackslashEscapes = true,
 			Pooling = false,
 			SslMode = MySqlSslMode.None,
@@ -24,15 +27,8 @@ public class BulkLoaderSecurityTests
 			FieldTerminator = "x'y",
 		};
 		await Assert.ThrowsAsync<MySqlException>(() => loader.LoadAsync(TestContext.Current.CancellationToken));
-		var query = Assert.Single(server.Server.ReceivedCommands, x => x.StartsWith("Query LOAD DATA ", StringComparison.Ordinal));
+		var query = Assert.Single(server.ReceivedCommands, x => x.StartsWith("Query LOAD DATA ", StringComparison.Ordinal));
 		Assert.Contains("INFILE 'a''b'", query, StringComparison.Ordinal);
 		Assert.Contains("TERMINATED BY 'x''y'", query, StringComparison.Ordinal);
-	}
-
-	private sealed class FakeServerScope : IDisposable
-	{
-		public FakeServerScope() => Server.Start();
-		public FakeMySqlServer Server { get; } = new();
-		public void Dispose() => Server.Stop();
 	}
 }

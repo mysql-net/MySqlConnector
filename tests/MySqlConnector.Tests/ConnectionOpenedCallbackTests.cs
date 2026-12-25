@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using MySqlConnector.Tests.Fakes;
 
 namespace MySqlConnector.Tests;
 

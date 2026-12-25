@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Diagnostics.Metrics;
+using MySqlConnector.Tests.Fakes;
 
 namespace MySqlConnector.Tests.Metrics;
 
@@ -43,7 +44,7 @@ public abstract class MetricsTestsBase : IDisposable
 	}
 
 	protected string? PoolName { get; set; }
-	protected FakeMySqlServer Server { get; }
+	private protected FakeMySqlServer Server { get; }
 
 	protected MySqlConnectionStringBuilder CreateConnectionStringBuilder() =>
 		new()
