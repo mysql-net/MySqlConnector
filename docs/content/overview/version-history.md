@@ -1,5 +1,5 @@
 ---
-lastmod: 2026-11-11
+lastmod: 2026-12-25
 date: 2017-03-27
 menu:
   main:
@@ -10,6 +10,42 @@ weight: 30
 ---
 
 # Version History
+
+### 3.1.0
+
+* Fix [GHSA-7mx5-fvfm-f6jj](https://github.com/mysql-net/MySqlConnector/security/advisories/GHSA-7mx5-fvfm-f6jj): Authentication relay by MitM attacker when TLS certificate validation is deferred.
+  * **Possibly Breaking** MariaDB zero-configuration TLS (which validates an untrusted server certificate after authentication, using the password) is now only used when the new `DeferCertificateValidation=True` connection string option is set.
+  * By default, with `SslMode=VerifyCA` or `VerifyFull`, a server certificate that isn't trusted by the OS or by `SslCa` now causes the TLS handshake to fail.
+  * With `DeferCertificateValidation=True`, the connection fails before an authentication response is sent if the authentication method and password can't be used to validate the certificate.
+* Fix [GHSA-w59r-f6h9-v29h](https://github.com/mysql-net/MySqlConnector/security/advisories/GHSA-w59r-f6h9-v29h): Forged and expired server certificates accepted when `SslCa` is used.
+  * The server's own certificate (not the last certificate in the chain it sent) is now validated against the `SslCa` certificates.
+  * **Possibly Breaking** With `SslMode=VerifyFull` and `SslCa`, a revoked server certificate is now rejected unless `SkipCertificateRevocationCheck=True` is set.
+* Fix [GHSA-jx6c-6rxp-3j2m](https://github.com/mysql-net/MySqlConnector/security/advisories/GHSA-jx6c-6rxp-3j2m): Windows credentials sent to an unverified server that requests GSSAPI authentication.
+  * **Possibly Breaking** `auth_gssapi_client` authentication is now only used if `ServerSPN` is set or no password is specified.
+* **Possibly Breaking** A command now throws `InvalidOperationException` if its connection is enlisted in a `System.Transactions.Transaction` that has completed (e.g., a `TransactionScope` that timed out) but is still the ambient transaction.
+  * Previously, the command was executed (and committed) outside any transaction.
+* **Possibly Breaking** `CertificatePassword` is stripped from `MySqlConnection.ConnectionString` once the connection has been opened, as is already done for `Password`, unless `PersistSecurityInfo=True`.
+  * It is also no longer included in the default pool name used for metrics or logged when a connection pool is created.
+* Add `MySqlDataSourceBuilder.UseKillQueryStatement`: [#1702](https://github.com/mysql-net/MySqlConnector/issues/1702).
+  * This can be used to cancel commands with `CALL mysql.rds_kill_query(id)` on Amazon RDS and Aurora.
+* Add `MySqlDataSource.Name`: [#1698](https://github.com/mysql-net/MySqlConnector/issues/1698).
+* Fix crash when a `TransactionScope` times out and its connection is lost or in use: [#1711](https://github.com/mysql-net/MySqlConnector/issues/1711), [#745](https://github.com/mysql-net/MySqlConnector/issues/745).
+* Harden MySqlConnector against malformed responses from a malicious server.
+* Apply `ConnectionTimeout` to the rest of the connection attempt after the TLS handshake has started.
+  * Previously, a server that stopped responding after the TLS handshake would block `Open` indefinitely.
+* Use `TlsVersion`, `TlsCipherSuites`, and `CancellationTimeout` for the connections that are opened to cancel a command or to follow a server redirection.
+* Fix `caching_sha2_password` authentication over a Unix domain socket: [#1697](https://github.com/mysql-net/MySqlConnector/issues/1697).
+* Fix the periodic password provider running after `MySqlDataSource` is disposed: [#1701](https://github.com/mysql-net/MySqlConnector/issues/1701).
+* Fix responses being read for the wrong command after `BeginTransaction` fails to set the isolation level when pipelining is enabled.
+* Fix a prepared command with an enum parameter that has `MySqlDbType.String` or `MySqlDbType.VarChar`.
+* Fix parameters not being substituted after a comment that ends with `**/`.
+* Fix some `float` and `TimeSpan` parameter values being omitted from the SQL sent to the server.
+* Fix quoting of file names and delimiters in `MySqlBulkLoader` with `NoBackslashEscapes=True`.
+* Fix `MySqlBulkCopy` for a destination column whose name contains a backtick.
+* Fix exponential time to parse a stored procedure parameter whose quoted name contains a comma.
+* Fix "Bad Data" exception when loading some `SslKey` private keys on .NET Framework.
+* Fix a private key file being left in the user's key store for each connection that uses `SslKey` on Windows (.NET Framework and `netstandard2.1` builds).
+* Thanks to [John Kryspin](https://github.com/j-rally), [Eurico Nicacio](https://github.com/euriconicacio), and [F1Security Team HLML](https://github.com/HLMLSAMDO) for contributions to this release.
 
 ### 3.0.0
 
