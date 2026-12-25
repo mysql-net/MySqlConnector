@@ -1111,15 +1111,22 @@ public sealed class MySqlConnection : DbConnection, ICloneable
 		m_session!.FinishQuerying();
 		m_activeReader = null;
 
-		if (hasWarnings && InfoMessage is not null)
+		// (the server may report that SHOW WARNINGS itself has warnings, which must not be read recursively)
+		if (hasWarnings && InfoMessage is not null && !m_isReadingWarnings)
 		{
 			var errors = new List<MySqlError>();
-			using (var command = new MySqlCommand("SHOW WARNINGS;", this))
+			m_isReadingWarnings = true;
+			try
 			{
+				using var command = new MySqlCommand("SHOW WARNINGS;", this);
 				command.Transaction = CurrentTransaction;
 				using var reader = command.ExecuteReader();
 				while (reader.Read())
 					errors.Add(new(reader.GetString(0), reader.GetInt32(1), reader.GetString(2)));
+			}
+			finally
+			{
+				m_isReadingWarnings = false;
 			}
 
 			InfoMessage(this, new MySqlInfoMessageEventArgs(errors));
@@ -1374,4 +1381,5 @@ public sealed class MySqlConnection : DbConnection, ICloneable
 	private SchemaProvider? m_schemaProvider;
 	private MySqlDataReader? m_activeReader;
 	private EnlistedTransactionBase? m_enlistedTransaction;
+	private bool m_isReadingWarnings;
 }

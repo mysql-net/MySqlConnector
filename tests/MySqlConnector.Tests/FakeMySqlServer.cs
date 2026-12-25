@@ -84,6 +84,9 @@ public sealed class FakeMySqlServer
 	// When true, SET SESSION TRANSACTION ISOLATION LEVEL fails (as it does on a server that doesn't support the requested level).
 	public bool RejectIsolationLevel { get; set; }
 
+	// When true, every query (including SHOW WARNINGS) is answered with an OK packet that reports a warning.
+	public bool ReportsWarnings { get; set; }
+
 	// When true, KILL QUERY fails with ER_KILL_DENIED_ERROR, as it does while the query is running inside a
 	// SQL SECURITY DEFINER stored routine created by a different user.
 	public bool DenyKillQuery { get; set; }

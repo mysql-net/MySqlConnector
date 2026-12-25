@@ -121,7 +121,11 @@ internal sealed class FakeMySqlServerConnection
 						case CommandKind.Query:
 							var query = Encoding.UTF8.GetString(bytes, 1, bytes.Length - 1);
 							Match match;
-							if (query == "SET NAMES utf8mb4;")
+							if (m_server.ReportsWarnings)
+							{
+								await SendAsync(stream, 1, x => x.Write(new byte[] { 0, 0, 0, 0, 0, 1, 0 })); // OK, with one warning
+							}
+							else if (query == "SET NAMES utf8mb4;")
 							{
 								await SendAsync(stream, 1, WriteOk);
 							}

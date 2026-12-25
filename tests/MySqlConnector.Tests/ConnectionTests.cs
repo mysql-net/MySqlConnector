@@ -554,6 +554,21 @@ public class ConnectionTests : IDisposable
 	}
 
 	[Fact]
+	public void InfoMessageWhenShowWarningsReportsWarnings()
+	{
+		m_server.ReportsWarnings = true;
+		using var connection = new MySqlConnection(m_csb.ConnectionString);
+		connection.Open();
+		var infoMessageCount = 0;
+		connection.InfoMessage += (s, e) => infoMessageCount++;
+
+		using (var command = new MySqlCommand("SELECT 1;", connection))
+			command.ExecuteNonQuery();
+
+		Assert.Equal(1, infoMessageCount);
+	}
+
+	[Fact]
 	public async Task ResetServerConnectionWhileOpen()
 	{
 		var csb = new MySqlConnectionStringBuilder(m_csb.ConnectionString)
