@@ -1743,7 +1743,8 @@ internal sealed partial class ServerSession : IServerCapabilities
 				rcbChain is not null &&
 				caCertificateChain is not null &&
 				rcbCertificate is X509Certificate2 serverCertificate &&
-				IsIssuedByCaCertificate(serverCertificate, rcbChain.ChainPolicy.ExtraStore, caCertificateChain.ChainPolicy.ExtraStore, checkCertificateRevocation))
+				IsIssuedByCaCertificate(serverCertificate, rcbChain.ChainPolicy.ExtraStore, caCertificateChain.ChainPolicy.ExtraStore, checkCertificateRevocation,
+					cs.SslMode == MySqlSslMode.VerifyFull ? HostName : null))
 			{
 				rcbPolicyErrors &= ~SslPolicyErrors.RemoteCertificateChainErrors;
 			}
@@ -1999,7 +2000,9 @@ internal sealed partial class ServerSession : IServerCapabilities
 
 	// Returns true if a valid chain can be built from 'certificate' to one of 'caCertificates' (which doesn't have to be trusted by the OS).
 	// 'serverCertificates' are the (untrusted) certificates sent by the server, which may include intermediate certificates.
-	internal static bool IsIssuedByCaCertificate(X509Certificate2 certificate, X509Certificate2Collection serverCertificates, X509Certificate2Collection caCertificates, bool checkRevocation)
+	// If 'hostName' is not null, 'certificate' must also be valid for it. This is only checked on Windows, where SslStream doesn't report
+	// RemoteCertificateNameMismatch if the chain that it built has an error (e.g., an invalid signature) that takes precedence over it.
+	internal static bool IsIssuedByCaCertificate(X509Certificate2 certificate, X509Certificate2Collection serverCertificates, X509Certificate2Collection caCertificates, bool checkRevocation, string? hostName)
 	{
 		using var chain = new X509Chain
 		{
@@ -2017,7 +2020,8 @@ internal sealed partial class ServerSession : IServerCapabilities
 #if NET5_0_OR_GREATER
 		chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
 		chain.ChainPolicy.CustomTrustStore.AddRange(caCertificates);
-		return chain.Build(certificate);
+		if (!chain.Build(certificate))
+			return false;
 #else
 		// there is no custom trust store, so accept any root certificate then check that it is one of the CA certificates
 		chain.ChainPolicy.VerificationFlags |= X509VerificationFlags.AllowUnknownCertificateAuthority;
@@ -2032,14 +2036,15 @@ internal sealed partial class ServerSession : IServerCapabilities
 		}
 
 		var rootCertificate = chain.ChainElements[^1].Certificate;
+		var isRootCaCertificate = false;
 		foreach (var caCertificate in caCertificates)
-		{
-			if (rootCertificate.RawData.AsSpan().SequenceEqual(caCertificate.RawData))
-				return true;
-		}
-
-		return false;
+			isRootCaCertificate |= rootCertificate.RawData.AsSpan().SequenceEqual(caCertificate.RawData);
+		if (!isRootCaCertificate)
+			return false;
 #endif
+
+		// SslStream (except on .NET Framework) ignores a trailing '.' in the host name
+		return hostName is null || !Utility.IsWindows() || NativeMethods.IsCertificateValidForHostName(chain.ChainContext, hostName.TrimEnd('.'));
 	}
 
 	// Some servers are exposed through a proxy, which handles the initial handshake and gives the proxy's

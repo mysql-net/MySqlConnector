@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using MySqlConnector.Utilities;
 
 namespace MySqlConnector.Tests;
 
@@ -24,10 +25,21 @@ public class SslCaCertificateTests
 	[InlineData("clientLeaf", "ca", "ca", false)]
 	public void IsIssuedByCaCertificate(string certificate, string serverCertificates, string caCertificates, bool expected)
 	{
-		Assert.Equal(expected, ServerSession.IsIssuedByCaCertificate(s_certificates[certificate], GetCertificates(serverCertificates), GetCertificates(caCertificates), checkRevocation: false));
+		Assert.Equal(expected, ServerSession.IsIssuedByCaCertificate(s_certificates[certificate], GetCertificates(serverCertificates), GetCertificates(caCertificates), checkRevocation: false, hostName: null));
 
 		// these CAs don't publish a CRL; an unknown revocation status doesn't cause the certificate to be rejected
-		Assert.Equal(expected, ServerSession.IsIssuedByCaCertificate(s_certificates[certificate], GetCertificates(serverCertificates), GetCertificates(caCertificates), checkRevocation: true));
+		Assert.Equal(expected, ServerSession.IsIssuedByCaCertificate(s_certificates[certificate], GetCertificates(serverCertificates), GetCertificates(caCertificates), checkRevocation: true, hostName: null));
+	}
+
+	[Theory]
+	[InlineData("localhost", true)]
+	[InlineData("localhost.", true)]
+	[InlineData("other.example", false)]
+	public void IsIssuedByCaCertificateForHostName(string hostName, bool expected)
+	{
+		// On Windows, a CA certificate sent by the server that has the same name as the real CA (but didn't sign the server's certificate)
+		// stops SslStream from reporting that the certificate is for a different host name.
+		Assert.Equal(expected || !Utility.IsWindows(), ServerSession.IsIssuedByCaCertificate(s_certificates["leaf"], GetCertificates("lookalikeCa"), GetCertificates("ca"), checkRevocation: false, hostName));
 	}
 
 	private static X509Certificate2Collection GetCertificates(string names)
@@ -48,6 +60,7 @@ public class SslCaCertificateTests
 		{
 			["ca"] = ca.Certificate,
 			["otherCa"] = otherCa.Certificate,
+			["lookalikeCa"] = Create("Test CA", null, isCa: true).Certificate,
 			["intermediate"] = intermediate.Certificate,
 			["leaf"] = leaf.Certificate,
 			["leafViaIntermediate"] = Create("localhost", intermediate).Certificate,
