@@ -235,7 +235,7 @@ public sealed class MySqlBulkLoader
 	{
 		var sb = new StringBuilder("LOAD DATA ");
 		var noBackslashEscapes = Connection.NoBackslashEscapes;
-		string EscapeString(string value) => noBackslashEscapes ? value.Replace("'", "''") : MySqlHelper.EscapeString(value);
+		string EscapeString(string value) => noBackslashEscapes ? value.Replace("'", "''") : MySqlHelper.EscapeStringCore(value);
 
 		sb.Append(Priority switch
 		{

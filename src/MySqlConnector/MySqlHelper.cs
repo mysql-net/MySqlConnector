@@ -10,7 +10,10 @@ public sealed class MySqlHelper
 	/// <summary>
 	/// Escapes single and double quotes, and backslashes in <paramref name="value"/>.
 	/// </summary>
-	public static string EscapeString(string value)
+	[Obsolete("This method encourages SQL injection (CWE-89); use MySqlParameter instead.")]
+	public static string EscapeString(string value) => EscapeStringCore(value);
+
+	internal static string EscapeStringCore(string value)
 	{
 		ArgumentNullException.ThrowIfNull(value);
 
