@@ -1,5 +1,5 @@
 ---
-lastmod: 2026-12-25
+lastmod: 2026-12-31
 date: 2017-03-27
 menu:
   main:
@@ -10,6 +10,13 @@ weight: 30
 ---
 
 # Version History
+
+### 3.1.1
+
+* Fix [GHSA-cwmm-6395-fr7q](https://github.com/mysql-net/MySqlConnector/security/advisories/GHSA-cwmm-6395-fr7q): Certificate for a different host accepted on Windows when `SslCa` is used.
+  * On Windows, with `SslMode=VerifyFull`, the host name is now checked when the server's certificate is validated against the `SslCa` certificates.
+* **Possibly Breaking** Mark `MySqlHelper.EscapeString` as `[Obsolete]`: [#1717](https://github.com/mysql-net/MySqlConnector/issues/1717).
+  * Use command parameters instead of building SQL from escaped strings.
 
 ### 3.1.0
 
