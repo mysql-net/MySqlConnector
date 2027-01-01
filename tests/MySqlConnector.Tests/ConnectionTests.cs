@@ -231,6 +231,32 @@ public class ConnectionTests : IDisposable
 	}
 
 	[Theory]
+	[InlineData("5.7.10-test", false, true)]
+	[InlineData("5.7.10-test", true, true)]
+	[InlineData("8.4.0-test", false, true)]
+	[InlineData("8.4.0-test", true, true)]
+	[InlineData("5.5.5-10.2.4-MariaDB", false, false)]
+	[InlineData("5.5.5-10.2.4-MariaDB", true, false)]
+	[InlineData("11.8.1-MariaDB", false, false)]
+	[InlineData("11.8.1-MariaDB", true, false)]
+	public async Task ResetConnectionRestoresCharacterSet(string serverVersion, bool forceSynchronous, bool restoresCharacterSet)
+	{
+		m_server.ServerVersion = serverVersion;
+		m_csb.Pooling = false;
+		m_csb.ForceSynchronous = forceSynchronous;
+		using var connection = new MySqlConnection(m_csb.ConnectionString);
+		await connection.OpenAsync(TestContext.Current.CancellationToken);
+		m_server.ClearReceivedCommands();
+
+		await connection.ResetConnectionAsync(TestContext.Current.CancellationToken);
+
+		// MySQL resets the character set to its server default; MariaDB preserves it.
+		Assert.Equal(restoresCharacterSet ? ["ResetConnection", "Query SET NAMES utf8mb4;"] : ["ResetConnection"], m_server.ReceivedCommands);
+		using var command = new MySqlCommand("SELECT 1;", connection);
+		Assert.Equal(1, await command.ExecuteScalarAsync(TestContext.Current.CancellationToken));
+	}
+
+	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
 	public void ReopenAfterChangeDatabaseResetsConnectionAndRestoresDatabase(bool pipelining)
