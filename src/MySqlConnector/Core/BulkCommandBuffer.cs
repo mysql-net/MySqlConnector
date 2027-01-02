@@ -6,14 +6,15 @@ using MySqlConnector.Protocol;
 namespace MySqlConnector.Core;
 
 /// <summary>Reusable storage for the rows of one batch. Only completed rows can cross a packet boundary.</summary>
-internal sealed class BulkInsertBuffer : IDisposable
+internal sealed class BulkCommandBuffer : IDisposable
 {
 	// The unfinished row can contain at most 65,535 small fields of at most 251 bytes
 	// each before we check its size. Keep that headroom below the 1 GiB pool bucket.
 	private const int MaxBatchBytes = 1_000_000_000;
 	private const int MaxInitialBytes = 16 * 1024 * 1024;
+	private const MySqlDbType FullBatch = (MySqlDbType) int.MinValue;
 
-	public BulkInsertBuffer(int statementId, MySqlDbType[] types, int maxPayload, DateTimeKind dateTimeKind, int maxBatchBytes = MaxBatchBytes)
+	public BulkCommandBuffer(int statementId, MySqlDbType[] types, int maxPayload, DateTimeKind dateTimeKind, int keyCount = 0, int maxBatchBytes = MaxBatchBytes)
 	{
 		// Four framing bytes, command, statement ID, SEND_TYPES_TO_SERVER, and one type/flags pair per column.
 		m_header = new byte[11 + types.Length * 2];
@@ -40,11 +41,25 @@ internal sealed class BulkInsertBuffer : IDisposable
 		if (maxBatchBytes < m_header.Length + types.Length || maxBatchBytes > MaxBatchBytes)
 			throw new ArgumentOutOfRangeException(nameof(maxBatchBytes));
 		m_maxBatchBytes = maxBatchBytes;
-		m_types = types;
+
+		// A full batch parks m_column on the extra last entry, which no value type equals, so that one
+		// comparison per value checks both the column type and the capacity. Reset opens the first batch.
+		m_types = new MySqlDbType[types.Length + 1];
+		types.AsSpan().CopyTo(m_types);
+		m_types[types.Length] = FullBatch;
+		m_columnCount = types.Length;
+		m_column = m_columnCount;
+		m_valueCount = types.Length - keyCount;
 		DateTimeKind = dateTimeKind;
 	}
 
 	public DateTimeKind DateTimeKind { get; }
+
+	/// <summary>The writer that sends this buffer, or <c>null</c> for a buffer that is used on its own.</summary>
+	public BulkWriter? Writer { get; set; }
+
+	/// <summary>The ID of the batch that may write to this buffer, or zero when there is none.</summary>
+	public long ActiveBatch { get; set; }
 	public int RowCount { get; private set; }
 	public int PacketCount => m_packetEnds.Count;
 
@@ -58,7 +73,7 @@ internal sealed class BulkInsertBuffer : IDisposable
 		MySqlDbType.TinyText or MySqlDbType.MediumText or MySqlDbType.LongText => MySqlDbType.VarChar,
 		MySqlDbType.Binary or MySqlDbType.VarBinary or MySqlDbType.Blob or MySqlDbType.TinyBlob or
 		MySqlDbType.MediumBlob or MySqlDbType.LongBlob => MySqlDbType.Blob,
-		_ => throw new NotSupportedException($"Bulk inserts do not support the parameter type {type}."),
+		_ => throw new NotSupportedException($"Bulk operations do not support the parameter type {type}."),
 	};
 
 	public void Reset(int capacity)
@@ -75,50 +90,89 @@ internal sealed class BulkInsertBuffer : IDisposable
 		m_rowLimit = Math.Min(m_rowStart + m_maxRowBytes, m_maxBatchBytes);
 		m_capacity = capacity;
 		RowCount = 0;
-		m_column = 0;
+		m_column = capacity == 0 ? m_columnCount : 0;
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	private void VerifyColumn(MySqlDbType type, byte indicator)
+	private void VerifyColumn(MySqlDbType type)
 	{
-		if (m_column == 0 && RowCount == m_capacity)
-			ThrowBatchFull();
-		if (indicator == 0 && type != m_types[m_column])
-			ThrowTypeMismatch(type);
+		if (type != m_types[m_column])
+			ThrowWrongColumn(type);
 	}
 
 	private static void ThrowBatchFull() => throw new InvalidOperationException("The batch is full.");
 
-	private void ThrowTypeMismatch(MySqlDbType type) =>
+	private void ThrowWrongColumn(MySqlDbType type)
+	{
+		if (m_column == m_columnCount)
+			ThrowBatchFull();
 		throw new InvalidOperationException($"Column {m_column} expects {m_types[m_column]}, received {type}.");
+	}
+
+	public void WriteIndicator(BulkIndicator indicator)
+	{
+		if (m_column == m_columnCount)
+			ThrowBatchFull();
+		if (m_column >= m_valueCount)
+			throw new InvalidOperationException("An update key requires a non-null value.");
+		if (indicator == BulkIndicator.Ignore && m_valueCount == m_columnCount)
+			throw new InvalidOperationException("WriteIgnore is only valid for update columns.");
+		Reserve(0, indicator);
+		FinishValue(0);
+	}
 
 	// Reserve the indicator and value together. The returned span is valid until FinishValue.
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public Span<byte> StartValue(MySqlDbType type, int maxLength, byte indicator = 0)
+	public Span<byte> StartValue(MySqlDbType type, int maxLength)
 	{
-		VerifyColumn(type, indicator);
-		return Reserve(maxLength, indicator);
+		VerifyColumn(type);
+		return Reserve(maxLength, BulkIndicator.None);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	private Span<byte> Reserve(int maxLength, byte indicator)
+	private Span<byte> Reserve(int maxLength, BulkIndicator indicator)
 	{
 		var position = m_position;
 		if (maxLength >= m_buffer.Length - position)
 			Grow(position + 1 + maxLength);
-		m_buffer[position] = indicator;
-		return m_buffer.AsSpan(position + 1, maxLength);
+		var field = m_buffer.AsSpan(position, 1 + maxLength);
+		field[0] = (byte) indicator;
+		return field[1..];
 	}
 
 	public Span<byte> StartLengthEncodedValue(MySqlDbType type, int length, out int encodedLength)
 	{
-		VerifyColumn(type, 0);
+		VerifyColumn(type);
 		// The packet limit is below 2^24, so no valid payload needs a nine-byte prefix.
-		var prefix = length < 251 ? 1 : length < 65536 ? 3 : 4;
+		var prefix = GetLengthPrefixSize(length);
 		if (length > m_rowLimit - m_position - 1 - prefix)
 			ThrowOversizedRow((long) length + 1 + prefix);
 		encodedLength = prefix + length;
-		var value = Reserve(encodedLength, 0);
+		var value = Reserve(encodedLength, BulkIndicator.None);
+		WriteLengthPrefix(value, prefix, length);
+		return value[prefix..];
+	}
+
+	// Reserves the indicator and maxLength bytes for a value whose length is not known yet, when the row limit
+	// and the rented buffer already have room for them. The caller writes the length prefix and the value, then
+	// calls FinishValue. On false nothing is reserved and the caller has to measure the value first.
+	public bool TryStartValue(MySqlDbType type, long maxLength, out Span<byte> value)
+	{
+		VerifyColumn(type);
+		if (maxLength >= Math.Min(m_rowLimit, m_buffer.Length) - m_position)
+		{
+			value = default;
+			return false;
+		}
+
+		value = Reserve((int) maxLength, BulkIndicator.None);
+		return true;
+	}
+
+	public static int GetLengthPrefixSize(int length) => length < 251 ? 1 : length < 65536 ? 3 : 4;
+
+	public static void WriteLengthPrefix(Span<byte> value, int prefix, int length)
+	{
 		if (prefix == 1)
 			value[0] = (byte) length;
 		else if (prefix == 3)
@@ -128,14 +182,13 @@ internal sealed class BulkInsertBuffer : IDisposable
 		}
 		else
 			BinaryPrimitives.WriteUInt32LittleEndian(value, ((uint) length << 8) | 0xFD);
-		return value[prefix..];
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void FinishValue(int length)
 	{
 		m_position += 1 + length;
-		if (++m_column == m_types.Length)
+		if (++m_column == m_columnCount)
 			FinishRow();
 	}
 
@@ -152,13 +205,12 @@ internal sealed class BulkInsertBuffer : IDisposable
 
 		m_rowStart = end;
 		m_rowLimit = Math.Min(end + m_maxRowBytes, m_maxBatchBytes);
-		m_column = 0;
-		RowCount++;
+		m_column = ++RowCount == m_capacity ? m_columnCount : 0;
 	}
 
 	public void Complete()
 	{
-		if (m_column != 0)
+		if (m_column != 0 && m_column != m_columnCount)
 			throw new InvalidOperationException("Cannot send a batch with an incomplete row.");
 		if (RowCount > 0)
 			m_packetEnds.Add(m_position);
@@ -208,6 +260,8 @@ internal sealed class BulkInsertBuffer : IDisposable
 	private byte[] m_buffer = [];
 	private int m_position;
 	private readonly MySqlDbType[] m_types;
+	private readonly int m_columnCount;
+	private readonly int m_valueCount;
 	private readonly byte[] m_header;
 	private readonly int m_maxRowBytes;
 	private readonly int m_maxBatchBytes;

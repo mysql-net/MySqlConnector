@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using MySqlConnector.Utilities;
 
 namespace MySqlConnector.Protocol.Serialization;
@@ -27,6 +28,9 @@ internal sealed class CompressedPayloadHandler : IPayloadHandler
 		Utility.Dispose(ref m_byteHandler);
 		Utility.Dispose(ref m_uncompressedStreamByteHandler);
 		Utility.Dispose(ref m_uncompressedStream);
+#if !NET11_0_OR_GREATER
+		Utility.Dispose(ref m_compressedStream);
+#endif
 	}
 
 	public void StartNewConversation() =>
@@ -62,6 +66,17 @@ internal sealed class CompressedPayloadHandler : IPayloadHandler
 
 		// reset the uncompressed stream to accept more data
 		m_uncompressedStream.SetLength(0);
+	}
+
+	// Writes a complete packet that starts a conversation: 'packet' has its four-byte header, with sequence number zero.
+	// It is compressed from the caller's buffer, without the copy into the uncompressed stream that a payload needs to get its header.
+	public ValueTask WritePacketAsync(ReadOnlyMemory<byte> packet, IOBehavior ioBehavior)
+	{
+		if (!MemoryMarshal.TryGetArray(packet, out var uncompressedData))
+			throw new ArgumentException("The packet must be in an array.", nameof(packet));
+		m_compressedSequenceNumber = 0;
+		m_uncompressedSequenceNumber = 1;
+		return CompressAndWrite(uncompressedData, ioBehavior);
 	}
 
 	public void PrepareForIdle()
@@ -273,10 +288,14 @@ internal sealed class CompressedPayloadHandler : IPayloadHandler
 		var remainingUncompressedBytes = Math.Min(remainingUncompressedData.Count, ProtocolUtility.MaxPacketSize);
 
 		// don't compress small packets
-		var compressedData = default(ArraySegment<byte>);
+		var packet = default(ArraySegment<byte>);
 		if (remainingUncompressedBytes > c_minimumSizeToCompress)
 		{
-			using var compressedStream = new MemoryStream();
+			// compress after seven bytes kept free for the header, so that the packet is sent from the stream's own buffer
+			var compressedStream = m_compressedStream!;
+			compressedStream.SetLength(0);
+			compressedStream.SetLength(7);
+			compressedStream.Position = 7;
 
 #if NET6_0_OR_GREATER
 			using (var zlibStream = new ZLibStream(compressedStream, CompressionLevel.Optimal, leaveOpen: true))
@@ -298,26 +317,35 @@ internal sealed class CompressedPayloadHandler : IPayloadHandler
 			compressedStream.WriteByte((byte) (checksum & 0xFF));
 #endif
 
-			if (!compressedStream.TryGetBuffer(out compressedData))
+			if (!compressedStream.TryGetBuffer(out packet))
 				throw new InvalidOperationException("Couldn't get compressed stream buffer.");
 		}
 
-		var uncompressedLength = (uint) remainingUncompressedBytes;
-		if (compressedData.Array is null || compressedData.Count >= remainingUncompressedBytes)
+		byte[]? rentedBuffer = null;
+		try
 		{
-			// setting the length to 0 indicates sending uncompressed data
-			uncompressedLength = 0;
-			compressedData = remainingUncompressedData.Slice(0, remainingUncompressedBytes);
+			var uncompressedLength = (uint) remainingUncompressedBytes;
+			if (packet.Array is null || packet.Count - 7 >= remainingUncompressedBytes)
+			{
+				// setting the length to 0 indicates sending uncompressed data
+				uncompressedLength = 0;
+				rentedBuffer = ArrayPool<byte>.Shared.Rent(remainingUncompressedBytes + 7);
+				Buffer.BlockCopy(remainingUncompressedData.Array!, remainingUncompressedData.Offset, rentedBuffer, 7, remainingUncompressedBytes);
+				packet = new(rentedBuffer, 0, remainingUncompressedBytes + 7);
+			}
+
+			SerializationUtility.WriteUInt32((uint) (packet.Count - 7), packet.Array!, packet.Offset, 3);
+			packet.Array![packet.Offset + 3] = GetNextCompressedSequenceNumber();
+			SerializationUtility.WriteUInt32(uncompressedLength, packet.Array, packet.Offset + 4, 3);
+			await m_byteHandler!.WriteBytesAsync(packet, ioBehavior).ConfigureAwait(false);
+		}
+		finally
+		{
+			if (rentedBuffer is not null)
+				ArrayPool<byte>.Shared.Return(rentedBuffer);
 		}
 
-		var buffer = new byte[compressedData.Count + 7];
-		SerializationUtility.WriteUInt32((uint) compressedData.Count, buffer, 0, 3);
-		buffer[3] = GetNextCompressedSequenceNumber();
-		SerializationUtility.WriteUInt32(uncompressedLength, buffer, 4, 3);
-		Buffer.BlockCopy(compressedData.Array!, compressedData.Offset, buffer, 7, compressedData.Count);
-
 		remainingUncompressedData = remainingUncompressedData.Slice(remainingUncompressedBytes);
-		await m_byteHandler!.WriteBytesAsync(new ArraySegment<byte>(buffer, 0, buffer.Length), ioBehavior).ConfigureAwait(false);
 		if (remainingUncompressedData.Count != 0)
 			await CompressAndWrite(remainingUncompressedData, ioBehavior).ConfigureAwait(false);
 	}
@@ -359,6 +387,8 @@ internal sealed class CompressedPayloadHandler : IPayloadHandler
 	private readonly ArraySegmentHolder<byte> m_payloadCache;
 #if NET11_0_OR_GREATER
 	private readonly bool m_isZstandard;
+#else
+	private MemoryStream? m_compressedStream = new();
 #endif
 	private MemoryStream? m_uncompressedStream;
 	private IByteHandler? m_uncompressedStreamByteHandler;

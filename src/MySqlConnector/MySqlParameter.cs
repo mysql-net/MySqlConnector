@@ -943,28 +943,24 @@ public sealed class MySqlParameter : DbParameter, IDbDataParameter, ICloneable
 	private static void WriteDateTime(ByteBufferWriter writer, DateTime dateTime) =>
 		writer.Advance(WriteDateTime(writer.GetSpan(12), dateTime));
 
+	// The destination has room for the longest form, 12 bytes; the bytes after the returned length are scratch.
 	internal static int WriteDateTime(Span<byte> destination, DateTime dateTime)
 	{
-		byte length;
-		var microseconds = (int) (dateTime.Ticks % 10_000_000) / 10;
-		if (microseconds != 0)
-			length = 11;
-		else if (dateTime.Hour != 0 || dateTime.Minute != 0 || dateTime.Second != 0)
-			length = 7;
-		else
-			length = 4;
-		destination[0] = length;
-		BinaryPrimitives.WriteUInt16LittleEndian(destination[1..], (ushort) dateTime.Year);
-		destination[3] = (byte) dateTime.Month;
-		destination[4] = (byte) dateTime.Day;
-		if (length > 4)
-		{
-			destination[5] = (byte) dateTime.Hour;
-			destination[6] = (byte) dateTime.Minute;
-			destination[7] = (byte) dateTime.Second;
-			if (length > 7)
-				BinaryPrimitives.WriteInt32LittleEndian(destination[8..], microseconds);
-		}
+		// split the time of day once, into whole seconds since midnight and the microseconds after them
+		var timeTicks = (ulong) dateTime.Ticks % TimeSpan.TicksPerDay;
+		var seconds = (uint) (timeTicks / TimeSpan.TicksPerSecond);
+		var microseconds = (int) ((uint) (timeTicks - (ulong) seconds * TimeSpan.TicksPerSecond) / 10);
+		var length = microseconds != 0 ? 11 : seconds != 0 ? 7 : 4;
+#if NET8_0_OR_GREATER
+		dateTime.Deconstruct(out int year, out int month, out int day);
+#else
+		var year = dateTime.Year;
+		var month = dateTime.Month;
+		var day = dateTime.Day;
+#endif
+		BinaryPrimitives.WriteUInt64LittleEndian(destination, (uint) length | ((ulong) (uint) year << 8) | ((ulong) (uint) month << 24) | ((ulong) (uint) day << 32) |
+			((ulong) (seconds / 3600) << 40) | ((ulong) (seconds / 60 % 60) << 48) | ((ulong) (seconds % 60) << 56));
+		BinaryPrimitives.WriteInt32LittleEndian(destination[8..], microseconds);
 		return 1 + length;
 	}
 

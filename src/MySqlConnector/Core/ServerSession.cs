@@ -1269,11 +1269,30 @@ internal sealed partial class ServerSession : IServerCapabilities
 	// A complete, single-packet command with sequence number zero and space reserved for its header.
 	public ValueTask SendPacketAsync(ReadOnlyMemory<byte> packet, IOBehavior ioBehavior)
 	{
-		if (m_compressionMethod != CompressionMethod.None)
-			return SendAsync(new PayloadData(packet[4..]), ioBehavior, CancellationToken.None);
+		if (m_payloadHandler is CompressedPayloadHandler compressedPayloadHandler)
+			return SendCompressedPacketAsync(compressedPayloadHandler, packet, ioBehavior);
 
 		m_payloadHandler!.SetNextSequenceNumber(1);
 		return SendRawAsync(packet, ioBehavior, CancellationToken.None);
+	}
+
+	private async ValueTask SendCompressedPacketAsync(CompressedPayloadHandler compressedPayloadHandler, ReadOnlyMemory<byte> packet, IOBehavior ioBehavior)
+	{
+		if (CreateExceptionForInvalidState() is { } exception)
+		{
+			Log.FailedInSendReplyAsync(m_logger, exception, Id);
+			throw exception;
+		}
+
+		try
+		{
+			await compressedPayloadHandler.WritePacketAsync(packet, ioBehavior).ConfigureAwait(false);
+		}
+		catch (Exception ex)
+		{
+			SetFailed(ex);
+			throw;
+		}
 	}
 
 	// Sends raw bytes over the wire without formatting them into a payload. The caller is expected to set the packet header(s) correctly.

@@ -3,12 +3,14 @@ using System.Buffers.Text;
 using System.Runtime.CompilerServices;
 using System.Text;
 using MySqlConnector.Core;
+using MySqlConnector.Protocol;
 using MySqlConnector.Utilities;
 
 namespace MySqlConnector;
 
 /// <summary>
-/// A single-use batch from <see cref="MariaDbBulkInsert.GetBatch"/>. Write values in column order.
+/// A single-use batch from <see cref="MariaDbBulkInsert.GetBatch"/> or <see cref="MariaDbBulkUpdate.GetBatch"/>.
+/// Write values in column order, followed by key values in key order for updates.
 /// The last column completes a row. All copies refer to the same batch.
 /// </summary>
 /// <remarks>
@@ -17,20 +19,24 @@ namespace MySqlConnector;
 /// </remarks>
 public readonly struct MariaDbBulkBatch : IDisposable
 {
-	internal MariaDbBulkBatch(MariaDbBulkInsert insert, long id)
+	internal MariaDbBulkBatch(BulkCommandBuffer buffer, long id)
 	{
-		m_insert = insert;
+		m_buffer = buffer;
 		m_id = id;
 	}
 
 	/// <summary>Number of complete rows in this batch.</summary>
 	public int RowCount => Buffer.RowCount;
 
-	/// <summary>Writes SQL NULL for the current column.</summary>
-	public void WriteNull() => WriteIndicator(1);
+	/// <summary>Writes SQL NULL for the current column. Keys require a non-null value.</summary>
+	public void WriteNull() => Buffer.WriteIndicator(BulkIndicator.Null);
 
-	/// <summary>Uses the destination column's default value.</summary>
-	public void WriteDefault() => WriteIndicator(2);
+	/// <summary>Uses the destination column's default value. Keys require an explicit value.</summary>
+	public void WriteDefault() => Buffer.WriteIndicator(BulkIndicator.Default);
+
+	/// <summary>Leaves the current update column unchanged for this row.</summary>
+	/// <exception cref="InvalidOperationException">The batch is for an insert or the current parameter is a key.</exception>
+	public void WriteIgnore() => Buffer.WriteIndicator(BulkIndicator.Ignore);
 
 	/// <summary>Writes a <see cref="MySqlDbType.Bool"/> value.</summary>
 	public void WriteBoolean(bool value)
@@ -172,6 +178,18 @@ public readonly struct MariaDbBulkBatch : IDisposable
 			field[0] = (byte) written;
 			buffer.FinishValue(1 + written);
 		}
+		else if (buffer.TryStartValue(MySqlDbType.VarChar, 4 + 3L * value.Length, out var field))
+		{
+			// The worst case fits, so the text is encoded once, behind the smallest prefix its length allows:
+			// UTF-8 has at least one byte per UTF-16 code unit. The bytes move when they need a wider prefix.
+			var prefix = BulkCommandBuffer.GetLengthPrefixSize(value.Length);
+			var written = Encoding.UTF8.GetBytes(value, field[prefix..]);
+			var actualPrefix = BulkCommandBuffer.GetLengthPrefixSize(written);
+			if (actualPrefix != prefix)
+				field.Slice(prefix, written).CopyTo(field[actualPrefix..]);
+			BulkCommandBuffer.WriteLengthPrefix(field, actualPrefix, written);
+			buffer.FinishValue(actualPrefix + written);
+		}
 		else
 		{
 			var length = Encoding.UTF8.GetByteCount(value);
@@ -190,7 +208,7 @@ public readonly struct MariaDbBulkBatch : IDisposable
 	public void WriteBytes(ReadOnlySpan<byte> value) => WriteBinary(MySqlDbType.Blob, value);
 
 	/// <summary>Sends the complete rows and returns the total number of affected rows.</summary>
-	public long Send() => Insert.SendAsync(m_id, useAsync: false, default).GetAwaiter().GetResult();
+	public long Send() => Writer.SendAsync(m_id, useAsync: false, default).GetAwaiter().GetResult();
 
 	/// <summary>Sends the complete rows and returns the total number of affected rows.</summary>
 	/// <remarks>
@@ -198,16 +216,13 @@ public readonly struct MariaDbBulkBatch : IDisposable
 	/// Earlier packets may have succeeded if a later packet fails or is cancelled.
 	/// </remarks>
 	public ValueTask<long> SendAsync(CancellationToken cancellationToken = default) =>
-		Insert.SendAsync(m_id, useAsync: true, cancellationToken);
+		Writer.SendAsync(m_id, useAsync: true, cancellationToken);
 
 	/// <summary>Discards unsent data. Does not send or commit anything.</summary>
-	public void Dispose() => m_insert?.Discard(m_id);
-
-	private void WriteIndicator(byte indicator)
+	public void Dispose()
 	{
-		var buffer = Buffer;
-		buffer.StartValue(MySqlDbType.Null, 0, indicator);
-		buffer.FinishValue(0);
+		if (m_buffer is { } buffer && buffer.ActiveBatch == m_id)
+			buffer.ActiveBatch = 0;
 	}
 
 	private void WriteBinary(MySqlDbType type, ReadOnlySpan<byte> value)
@@ -218,9 +233,25 @@ public readonly struct MariaDbBulkBatch : IDisposable
 		buffer.FinishValue(encodedLength);
 	}
 
-	private MariaDbBulkInsert Insert => m_insert ?? throw new InvalidOperationException("Use MariaDbBulkInsert.GetBatch to start a batch.");
-	private BulkInsertBuffer Buffer => Insert.GetBuffer(m_id);
+	// The buffer keeps the ID of its one active batch, so a write reaches it with a single comparison.
+	private BulkCommandBuffer Buffer
+	{
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		get
+		{
+			var buffer = m_buffer;
+			if (buffer is null || buffer.ActiveBatch != m_id)
+				buffer = ThrowNotActive(buffer);
+			return buffer;
+		}
+	}
 
-	private readonly MariaDbBulkInsert? m_insert;
+	// The writer checks that the batch is still active when it sends.
+	private BulkWriter Writer => (m_buffer ?? ThrowNotActive(null)).Writer!;
+
+	private static BulkCommandBuffer ThrowNotActive(BulkCommandBuffer? buffer) =>
+		throw new InvalidOperationException(buffer is null ? "Use GetBatch to start a batch." : "The batch is no longer active.");
+
+	private readonly BulkCommandBuffer? m_buffer;
 	private readonly long m_id;
 }

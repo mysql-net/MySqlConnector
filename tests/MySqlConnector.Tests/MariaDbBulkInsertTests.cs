@@ -1,4 +1,5 @@
 #if !MYSQL_DATA
+using MySqlConnector.Protocol;
 using MySqlConnector.Protocol.Serialization;
 
 namespace MySqlConnector.Tests;
@@ -38,6 +39,7 @@ public sealed class MariaDbBulkInsertTests : IDisposable
 		Assert.Equal("INSERT INTO `test``table` (`id`,`t``s`,`price`,`volume`) VALUES (?,?,?,?)", m_server.PreparedSql);
 
 		using var batch = insert.GetBatch(8);
+		Assert.Throws<InvalidOperationException>(() => batch.WriteIgnore());
 		batch.WriteInt32(-1);
 		batch.WriteUInt64(0x8877665544332211);
 		batch.WriteDouble(1.5);
@@ -190,7 +192,7 @@ public sealed class MariaDbBulkInsertTests : IDisposable
 	public void BatchLimit_IncludesHeaderIndicatorsAndPrefixesAndPreservesEarlierPackets()
 	{
 		// 15 bytes of header, then two 8-byte rows. The packet limit allows 10 bytes per row.
-		using var buffer = new BulkInsertBuffer(1, [MySqlDbType.Int32, MySqlDbType.Blob], 21, DateTimeKind.Unspecified, maxBatchBytes: 31);
+		using var buffer = new BulkCommandBuffer(1, [MySqlDbType.Int32, MySqlDbType.Blob], 21, DateTimeKind.Unspecified, maxBatchBytes: 31);
 		buffer.Reset(int.MaxValue);
 		WriteRow(1);
 		WriteId(2);
@@ -202,8 +204,7 @@ public sealed class MariaDbBulkInsertTests : IDisposable
 		Assert.Contains("packet limit", oversized.Message);
 		WriteRow(3);
 		WriteId(4);
-		buffer.StartValue(MySqlDbType.Null, 0, 1);
-		Assert.Throws<InvalidOperationException>(() => buffer.FinishValue(0));
+		Assert.Throws<InvalidOperationException>(() => buffer.WriteIndicator(BulkIndicator.Null));
 		Assert.Equal(2, buffer.RowCount);
 		buffer.Complete();
 		Assert.Equal(2, buffer.PacketCount);
