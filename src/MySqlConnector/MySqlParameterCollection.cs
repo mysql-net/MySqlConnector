@@ -200,6 +200,10 @@ public sealed class MySqlParameterCollection : DbParameterCollection, IEnumerabl
 		parameter.ParameterCollection = this;
 	}
 
+#if NET6_0_OR_GREATER
+	internal ReadOnlySpan<MySqlParameter> AsSpan() => System.Runtime.InteropServices.CollectionsMarshal.AsSpan(m_parameters);
+#endif
+
 	private readonly List<MySqlParameter> m_parameters;
 	private readonly Dictionary<string, int> m_nameToIndex;
 }

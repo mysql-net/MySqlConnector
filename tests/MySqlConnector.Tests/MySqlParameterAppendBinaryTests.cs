@@ -4,6 +4,37 @@ namespace MySqlConnector.Tests;
 
 public class MySqlParameterAppendBinaryTests
 {
+	[Fact]
+	public void TypedUInt64CanBeReboundAndCloned()
+	{
+		var parameter = new MySqlParameter();
+		parameter.SetUInt64(0);
+		var copy = parameter.Clone();
+		parameter.SetUInt64(ulong.MaxValue);
+		Assert.Equal(0UL, copy.Value);
+		Assert.Equal(ulong.MaxValue, parameter.Value);
+		Assert.Equal(MySqlDbType.UInt64, parameter.MySqlDbType);
+		Assert.False(parameter.IsNull);
+		Assert.Equal(typeof(ulong), parameter.ValueType);
+		var writer = new ByteBufferWriter();
+		parameter.AppendBinary(writer, StatementPreparerOptions.None);
+		Assert.Equal(new byte[] { 255, 255, 255, 255, 255, 255, 255, 255 }, writer.ArraySegment.ToArray());
+		parameter.Value = DBNull.Value;
+		Assert.True(parameter.IsNull);
+		parameter.Value = 42;
+		Assert.Equal(42, parameter.Value);
+		Assert.Equal(MySqlDbType.Int32, parameter.MySqlDbType);
+	}
+
+	[Fact]
+	public void OnlyDirectPositionalParametersSkipRemapping()
+	{
+		using var queries = new StatementPreparer("SELECT ?, ?; SELECT ?; SELECT @name, @name", null, StatementPreparerOptions.None).SplitStatements();
+		Assert.True(queries.Statements[0].HasOrderedParameters);
+		Assert.False(queries.Statements[1].HasOrderedParameters);
+		Assert.False(queries.Statements[2].HasOrderedParameters);
+	}
+
 	[Theory]
 	[InlineData(DummySByteEnum.SecondValue, MySqlDbType.Byte, new byte[] { 0x11 })]
 	[InlineData(DummyByteEnum.SecondValue, MySqlDbType.UByte, new byte[] { 0x11 })]
