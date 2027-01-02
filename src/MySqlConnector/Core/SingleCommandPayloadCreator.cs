@@ -37,7 +37,7 @@ internal sealed class SingleCommandPayloadCreator : ICommandPayloadCreator
 						// NOTE: full parameter checks will be performed (and throw any necessary exceptions) in WritePreparedStatement
 						var parameterName = preparedStatement.Statement.NormalizedParameterNames![i];
 						var parameterIndex = parameterName is not null ? (command.RawParameters?.UnsafeIndexOf(parameterName) ?? -1) : preparedStatement.Statement.ParameterIndexes[i];
-						if (command.RawParameters is { } rawParameters && parameterIndex >= 0 && parameterIndex < rawParameters.Count && rawParameters[parameterIndex] is { Value: Stream stream and not MemoryStream })
+						if (command.RawParameters is { } rawParameters && parameterIndex >= 0 && parameterIndex < rawParameters.Count && rawParameters[parameterIndex].StreamValue is Stream stream and not MemoryStream)
 						{
 							// seven-byte COM_STMT_SEND_LONG_DATA header: https://dev.mysql.com/doc/dev/mysql-server/latest/page_protocol_com_stmt_send_long_data.html
 							const int packetHeaderLength = 7;
@@ -203,7 +203,15 @@ internal sealed class SingleCommandPayloadCreator : ICommandPayloadCreator
 
 		if (commandParameterCount > 0 || totalAttributeCount > 0)
 		{
-			// TODO: How to handle incorrect number of parameters?
+#if NET6_0_OR_GREATER
+			// A full, ordered set of positional placeholders already has the required wire order.
+			if (totalAttributeCount == 0 && parameterCollection?.Count == commandParameterCount &&
+				preparedStatement.Statement.HasOrderedParameters)
+			{
+				WriteBinaryParameters(writer, parameterCollection.AsSpan(), command, supportsQueryAttributes, commandParameterCount);
+				return;
+			}
+#endif
 
 			// build subset of parameters for this statement
 			Span<MySqlParameter> parameters = new MySqlParameter[commandParameterCount + totalAttributeCount];
@@ -282,7 +290,7 @@ internal sealed class SingleCommandPayloadCreator : ICommandPayloadCreator
 		for (var i = 0; i < parameters.Length; i++)
 		{
 			var parameter = parameters[i];
-			if (parameter.Value is null || parameter.Value == DBNull.Value)
+			if (parameter.IsNull)
 				nullBitmap |= (byte) (1 << (i % 8));
 
 			if (i % 8 == 7)
@@ -302,8 +310,9 @@ internal sealed class SingleCommandPayloadCreator : ICommandPayloadCreator
 			// override explicit MySqlDbType with inferred type from the Value (except for an enum that MySqlParameter.AppendBinary will write as a string)
 			var parameter = parameters[index];
 			var mySqlDbType = parameter.MySqlDbType;
-			var typeMapping = (parameter.Value is null || parameter.Value == DBNull.Value) ? null : TypeMapper.Instance.GetDbTypeMapping(parameter.Value.GetType());
-			if (typeMapping is not null && !(parameter.Value is Enum && parameter.HasSetDbType && mySqlDbType is MySqlDbType.String or MySqlDbType.VarChar))
+			var valueType = parameter.IsNull ? null : parameter.ValueType;
+			var typeMapping = valueType is null ? null : TypeMapper.Instance.GetDbTypeMapping(valueType);
+			if (typeMapping is not null && !(valueType!.IsEnum && parameter.HasSetDbType && mySqlDbType is MySqlDbType.String or MySqlDbType.VarChar))
 				mySqlDbType = typeMapping.MySqlDbType;
 
 			// MYSQL_TYPE_STRING is required for W3C trace propagation attributes: https://github.com/mysql/mysql-server/blob/9.7/components/telemetry/tm_propagation.cc#L72-L74

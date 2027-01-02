@@ -45,7 +45,7 @@ internal sealed class ByteBufferWriter : IBufferWriter<byte>
 
 	public void TrimEnd(int byteCount)
 	{
-		Debug.Assert(byteCount <= m_output.Length, "byteCount <= m_output.Length");
+		Debug.Assert(byteCount >= 0 && byteCount <= Position, "byteCount >= 0 && byteCount <= Position");
 		m_output = m_buffer.AsMemory(Position - byteCount);
 	}
 

@@ -164,7 +164,9 @@ internal sealed class StatementPreparer(string commandText, MySqlParameterCollec
 			// store the parameter index
 			Statements[^1].ParameterNames.Add(parameterName);
 			Statements[^1].NormalizedParameterNames.Add(parameterName == null ? null : MySqlParameter.NormalizeParameterName(parameterName));
-			Statements[^1].ParameterIndexes.Add(parameterIndex);
+			var statement = Statements[^1];
+			statement.HasOrderedParameters &= parameterIndex == statement.ParameterIndexes.Count;
+			statement.ParameterIndexes.Add(parameterIndex);
 		}
 
 		protected override void OnStatementEnd(int index)

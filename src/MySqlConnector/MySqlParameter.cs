@@ -147,11 +147,12 @@ public sealed class MySqlParameter : DbParameter, IDbDataParameter, ICloneable
 	{
 		get
 		{
-			return m_value;
+			return m_uint64Value is ulong number ? number : m_value;
 		}
 
 		set
 		{
+			m_uint64Value = null;
 			m_value = value;
 			if (!HasSetDbType && value is not null)
 			{
@@ -164,6 +165,22 @@ public sealed class MySqlParameter : DbParameter, IDbDataParameter, ICloneable
 			}
 		}
 	}
+
+	/// <summary>Sets an unsigned 64-bit value without boxing it for each execution of a prepared command.</summary>
+	public void SetUInt64(ulong value)
+	{
+		m_value = null;
+		m_uint64Value = value;
+		if (!HasSetDbType)
+		{
+			m_dbType = DbType.UInt64;
+			m_mySqlDbType = MySqlDbType.UInt64;
+		}
+	}
+
+	internal bool IsNull => !m_uint64Value.HasValue && (m_value is null || m_value == DBNull.Value);
+	internal Type? ValueType => m_uint64Value.HasValue ? typeof(ulong) : m_value?.GetType();
+	internal Stream? StreamValue => m_value as Stream;
 
 	public override void ResetDbType()
 	{
@@ -189,6 +206,7 @@ public sealed class MySqlParameter : DbParameter, IDbDataParameter, ICloneable
 		m_name = other.m_name;
 		NormalizedParameterName = other.NormalizedParameterName;
 		m_value = other.m_value;
+		m_uint64Value = other.m_uint64Value;
 		Precision = other.Precision;
 		Scale = other.Scale;
 		SourceColumn = other.SourceColumn;
@@ -215,7 +233,11 @@ public sealed class MySqlParameter : DbParameter, IDbDataParameter, ICloneable
 	{
 		var noBackslashEscapes = (options & StatementPreparerOptions.NoBackslashEscapes) == StatementPreparerOptions.NoBackslashEscapes;
 
-		if (Value is null || Value == DBNull.Value)
+		if (m_uint64Value is ulong number)
+		{
+			writer.WriteString(number);
+		}
+		else if (Value is null || Value == DBNull.Value)
 		{
 			writer.Write("NULL"u8);
 		}
@@ -631,13 +653,13 @@ public sealed class MySqlParameter : DbParameter, IDbDataParameter, ICloneable
 
 	internal void AppendBinary(ByteBufferWriter writer, StatementPreparerOptions options)
 	{
-		if (Value is null || Value == DBNull.Value)
+		if (m_uint64Value is ulong number)
 		{
-			// stored in "null bitmap" only
+			writer.Write(number);
 		}
-		else
+		else if (m_value is not null && m_value != DBNull.Value)
 		{
-			AppendBinary(writer, Value, options);
+			AppendBinary(writer, m_value, options);
 		}
 	}
 
@@ -940,53 +962,53 @@ public sealed class MySqlParameter : DbParameter, IDbDataParameter, ICloneable
 	}
 #endif
 
-	private static void WriteDateTime(ByteBufferWriter writer, DateTime dateTime)
+	private static void WriteDateTime(ByteBufferWriter writer, DateTime dateTime) =>
+		writer.Advance(WriteDateTime(writer.GetSpan(12), dateTime));
+
+	// The destination has room for the longest form, 12 bytes; the bytes after the returned length are scratch.
+	internal static int WriteDateTime(Span<byte> destination, DateTime dateTime)
 	{
-		byte length;
-		var microseconds = (int) (dateTime.Ticks % 10_000_000) / 10;
-		if (microseconds != 0)
-			length = 11;
-		else if (dateTime.Hour != 0 || dateTime.Minute != 0 || dateTime.Second != 0)
-			length = 7;
-		else
-			length = 4;
-		writer.Write(length);
-		writer.Write((ushort) dateTime.Year);
-		writer.Write((byte) dateTime.Month);
-		writer.Write((byte) dateTime.Day);
-		if (length > 4)
-		{
-			writer.Write((byte) dateTime.Hour);
-			writer.Write((byte) dateTime.Minute);
-			writer.Write((byte) dateTime.Second);
-			if (length > 7)
-			{
-				writer.Write(microseconds);
-			}
-		}
+		// split the time of day once, into whole seconds since midnight and the microseconds after them
+		var timeTicks = (ulong) dateTime.Ticks % TimeSpan.TicksPerDay;
+		var seconds = (uint) (timeTicks / TimeSpan.TicksPerSecond);
+		var microseconds = (int) ((uint) (timeTicks - (ulong) seconds * TimeSpan.TicksPerSecond) / 10);
+		var length = microseconds != 0 ? 11 : seconds != 0 ? 7 : 4;
+#if NET8_0_OR_GREATER
+		dateTime.Deconstruct(out int year, out int month, out int day);
+#else
+		var year = dateTime.Year;
+		var month = dateTime.Month;
+		var day = dateTime.Day;
+#endif
+		BinaryPrimitives.WriteUInt64LittleEndian(destination, (uint) length | ((ulong) (uint) year << 8) | ((ulong) (uint) month << 24) | ((ulong) (uint) day << 32) |
+			((ulong) (seconds / 3600) << 40) | ((ulong) (seconds / 60 % 60) << 48) | ((ulong) (seconds % 60) << 56));
+		BinaryPrimitives.WriteInt32LittleEndian(destination[8..], microseconds);
+		return 1 + length;
 	}
 
-	private static void WriteTime(ByteBufferWriter writer, TimeSpan timeSpan)
+	private static void WriteTime(ByteBufferWriter writer, TimeSpan timeSpan) =>
+		writer.Advance(WriteTime(writer.GetSpan(13), timeSpan));
+
+	internal static int WriteTime(Span<byte> destination, TimeSpan timeSpan)
 	{
 		var ticks = timeSpan.Ticks;
 		if (ticks == 0)
 		{
-			writer.Write((byte) 0);
+			destination[0] = 0;
+			return 1;
 		}
-		else
-		{
-			if (ticks < 0)
-				timeSpan = TimeSpan.FromTicks(-ticks);
-			var microseconds = (int) (timeSpan.Ticks % 10_000_000) / 10;
-			writer.Write((byte) (microseconds == 0 ? 8 : 12));
-			writer.Write((byte) (ticks < 0 ? 1 : 0));
-			writer.Write(timeSpan.Days);
-			writer.Write((byte) timeSpan.Hours);
-			writer.Write((byte) timeSpan.Minutes);
-			writer.Write((byte) timeSpan.Seconds);
-			if (microseconds != 0)
-				writer.Write(microseconds);
-		}
+		if (ticks < 0)
+			timeSpan = TimeSpan.FromTicks(-ticks);
+		var microseconds = (int) (timeSpan.Ticks % 10_000_000) / 10;
+		destination[0] = (byte) (microseconds == 0 ? 8 : 12);
+		destination[1] = (byte) (ticks < 0 ? 1 : 0);
+		BinaryPrimitives.WriteInt32LittleEndian(destination[2..], timeSpan.Days);
+		destination[6] = (byte) timeSpan.Hours;
+		destination[7] = (byte) timeSpan.Minutes;
+		destination[8] = (byte) timeSpan.Seconds;
+		if (microseconds != 0)
+			BinaryPrimitives.WriteInt32LittleEndian(destination[9..], microseconds);
+		return 1 + destination[0];
 	}
 
 	internal static ReadOnlySpan<byte> ConvertFloatsToBytes(ReadOnlySpan<float> floats)
@@ -1020,4 +1042,5 @@ public sealed class MySqlParameter : DbParameter, IDbDataParameter, ICloneable
 	private string m_name;
 	private ParameterDirection? m_direction;
 	private object? m_value;
+	private ulong? m_uint64Value;
 }

@@ -28,4 +28,7 @@ internal sealed class ParsedStatement
 	/// each parameter; it will be <c>-1</c> if the parameter is named.
 	/// </summary>
 	public List<int> ParameterIndexes { get; } = [];
+
+	// Named placeholders and positional placeholders offset by an earlier statement need remapping.
+	public bool HasOrderedParameters { get; set; } = true;
 }
